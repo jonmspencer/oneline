@@ -1,0 +1,117 @@
+import SwiftUI
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import UIKit
+
+/// The ground behind every surface: a warped six-colour gradient drawn in code, blurred,
+/// with a grain overlay, after Jon's generated reference (navy, pink, blue, periwinkle,
+/// deep, lavender). It never moves; the sheet slides over it.
+///
+/// Performance: the colour field is rendered once to a quarter-resolution bitmap, blurred
+/// there with Core Image, and displayed scaled up. Nothing is re-blurred per frame.
+struct AtmosphereBackground: View {
+    var editing: Bool = false
+
+    /// Blur in points at screen scale. Applied to the quarter-size bitmap, so divided by 4.
+    static let blurRadius: CGFloat = 70
+    private static let renderScale: CGFloat = 0.25
+
+    @State private var field: UIImage?
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                if let field {
+                    Image(uiImage: field)
+                        .resizable()
+                        .interpolation(.high)
+                } else {
+                    ColorField(size: geo.size)
+                }
+                Grain()
+                    .opacity(0.09)
+                    .blendMode(.overlay)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+            .task(id: geo.size) {
+                field = await Self.renderField(size: geo.size)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    @MainActor
+    private static func renderField(size: CGSize) async -> UIImage? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let renderer = ImageRenderer(content: ColorField(size: size).frame(width: size.width, height: size.height))
+        renderer.scale = renderScale
+        guard let cg = renderer.cgImage else { return nil }
+
+        let context = CIContext()
+        let input = CIImage(cgImage: cg)
+        let blur = CIFilter.gaussianBlur()
+        blur.inputImage = input.clampedToExtent()      // no dark fringe at the edges
+        blur.radius = Float(blurRadius * renderScale)
+        guard let output = blur.outputImage?.cropped(to: input.extent),
+              let result = context.createCGImage(output, from: input.extent) else { return nil }
+        return UIImage(cgImage: result)
+    }
+}
+
+/// The unblurred colour field: base gradient plus soft pools of colour.
+private struct ColorField: View {
+    let size: CGSize
+
+    var body: some View {
+        let w = size.width
+        let h = size.height
+        ZStack {
+            LinearGradient(
+                colors: [OL.Palette.navy, OL.Palette.periwinkle, OL.Palette.lavender],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            blob(OL.Palette.pink, radius: w * 0.55, x: w * 0.45, y: h * 0.02)
+            blob(OL.Palette.blue, radius: w * 0.7, x: w * 1.05, y: h * 0.08)
+            blob(OL.Palette.periwinkle, radius: w * 0.6, x: -w * 0.05, y: h * 0.62)
+            blob(OL.Palette.lavender, radius: w * 0.75, x: w * 1.05, y: h * 0.72)
+            blob(OL.Palette.deep, radius: w * 0.5, x: w * 0.5, y: h * 0.5)
+            blob(OL.Palette.deep, radius: w * 0.5, x: w * 0.32, y: h * 0.9)
+            blob(OL.Palette.navy, radius: w * 0.5, x: w * 0.05, y: -h * 0.02)
+        }
+        .frame(width: w, height: h)
+        .clipped()
+    }
+
+    private func blob(_ color: Color, radius: CGFloat, x: CGFloat, y: CGFloat) -> some View {
+        Circle()
+            .fill(RadialGradient(
+                colors: [color, color.opacity(0.85), color.opacity(0)],
+                center: .center, startRadius: 0, endRadius: radius
+            ))
+            .frame(width: radius * 2, height: radius * 2)
+            .position(x: x, y: y)
+    }
+}
+
+/// Tiled monochrome noise, generated once with Core Image.
+private struct Grain: View {
+    static let tile: UIImage = {
+        let context = CIContext()
+        let random = CIFilter.randomGenerator()
+        let mono = CIFilter.colorControls()
+        mono.inputImage = random.outputImage
+        mono.saturation = 0
+        mono.contrast = 1.4
+        let rect = CGRect(x: 0, y: 0, width: 256, height: 256)
+        guard let output = mono.outputImage?.cropped(to: rect),
+              let cg = context.createCGImage(output, from: rect) else { return UIImage() }
+        return UIImage(cgImage: cg)
+    }()
+
+    var body: some View {
+        Image(uiImage: Self.tile)
+            .resizable(resizingMode: .tile)
+    }
+}
