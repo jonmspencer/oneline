@@ -61,6 +61,8 @@ enum OL {
         static let sheetPadding: CGFloat = 16
         static let homePadding: CGFloat = 24
         static let cardPadding: CGFloat = 32
+        /// From this width up the layout is wide (iPhone Duo open); no portrait iPhone reaches it.
+        static let wideWidth: CGFloat = 600
     }
 }
 

@@ -44,47 +44,63 @@ struct MainView: View {
         ZStack {
             AtmosphereBackground(editing: isEditing)
 
-            ScrollView {
-                VStack(spacing: 24) {
-                    HomeHeader(streak: streak, name: displayName)
-                    DatesRow(days: days, todayStart: todayStart, selected: $selectedDate)
+            GeometryReader { geo in
+                // Duo closed: the rows below the header run under the trailing safe-area strip
+                // (its camera and clock column) to the screen edge. The header stays clear of
+                // the camera. Every other phone has no strip.
+                let bleed = geo.size.width < OL.Metrics.wideWidth ? geo.safeAreaInsets.trailing : 0
+                ScrollView {
+                    VStack(spacing: 24) {
+                        HomeHeader(streak: streak, name: displayName)
+                        DatesRow(days: days, todayStart: todayStart, selected: $selectedDate)
+                            // Keeps its own height; the spare height all goes to the card.
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.trailing, -bleed)
 
-                    // Only the selected day's entry sits under the row.
-                    Group {
-                        if selectedDate == todayStart {
-                            PrimaryEntryCard(
-                                todayText: today?.text,
-                                onTap: { openToday(withPrompt: false) },
-                                onPrompt: { openToday(withPrompt: true) }
-                            )
-                        } else if let day = days.first(where: { $0.date == selectedDate }), !day.isEmpty {
-                            SavedDayCard(day: day) { openExisting(day) }
-                        } else {
-                            // Nothing on that day yet: invite a line, written now but filed there.
-                            PrimaryEntryCard(
-                                todayText: nil,
-                                placeholder: "Add a line for \(OLDate.shortDay.string(from: selectedDate))...",
-                                onTap: { openRetro(selectedDate, withPrompt: false) },
-                                onPrompt: { openRetro(selectedDate, withPrompt: true) }
-                            )
+                        // Only the selected day's entry sits under the row.
+                        Group {
+                            if selectedDate == todayStart {
+                                PrimaryEntryCard(
+                                    todayText: today?.text,
+                                    onTap: { openToday(withPrompt: false) },
+                                    onPrompt: { openToday(withPrompt: true) }
+                                )
+                            } else if let day = days.first(where: { $0.date == selectedDate }), !day.isEmpty {
+                                SavedDayCard(day: day) { openExisting(day) }
+                            } else {
+                                // Nothing on that day yet: invite a line, written now but filed there.
+                                PrimaryEntryCard(
+                                    todayText: nil,
+                                    placeholder: "Add a line for \(OLDate.shortDay.string(from: selectedDate))...",
+                                    onTap: { openRetro(selectedDate, withPrompt: false) },
+                                    onPrompt: { openRetro(selectedDate, withPrompt: true) }
+                                )
+                            }
+                        }
+                        .padding(.horizontal, OL.Metrics.homePadding)
+                        .padding(.trailing, -bleed)
+                        .id(selectedDate)
+                        .transition(.opacity)
+
+                        ForEach(previewDays) { day in
+                            SavedDayCard(day: day) {}
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, OL.Metrics.homePadding)
                         }
                     }
-                    .padding(.horizontal, OL.Metrics.homePadding)
-                    .id(selectedDate)
-                    .transition(.opacity)
-
-                    ForEach(previewDays) { day in
-                        SavedDayCard(day: day) {}
-                            .padding(.horizontal, OL.Metrics.homePadding)
-                    }
+                    .padding(.top, 39)
+                    // The card fills whatever height is left and stops as far from the bottom
+                    // edge of the screen as it sits from the sides.
+                    .padding(.bottom, OL.Metrics.homePadding - geo.safeAreaInsets.bottom)
+                    .frame(minHeight: geo.size.height)
                 }
-                .padding(.top, 39)
-                .padding(.bottom, 98)
+                .scrollIndicators(.hidden)
+                .opacity(sheetUp ? 0 : 1)
+                .scaleEffect(sheetUp ? 0.98 : 1)
+                .allowsHitTesting(!isEditing)
             }
-            .scrollIndicators(.hidden)
-            .opacity(sheetUp ? 0 : 1)
-            .scaleEffect(sheetUp ? 0.98 : 1)
-            .allowsHitTesting(!isEditing)
+            // Main has nothing to type in; the editor's keyboard must not resize it.
+            .ignoresSafeArea(.keyboard)
 
             if let day = editing {
                 EditorView(

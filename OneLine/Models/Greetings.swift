@@ -23,6 +23,8 @@ enum Greetings {
         "Just one line\nfor today,\n%@",
         "Glad you\u{2019}re\nhere,\n%@",
         "Write it down,\n%@",
+        // "Don't overthink it - just write it, %@"
+        "Overthink it on the page, %@"
     ]
 
     static func randomHeadline(for name: String) -> String {

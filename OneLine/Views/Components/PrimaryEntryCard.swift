@@ -23,7 +23,7 @@ struct PrimaryEntryCard: View {
             .padding(.horizontal, OL.Metrics.cardPadding)
             .padding(.top, OL.Metrics.cardPadding)
             .padding(.bottom, 24)
-            .frame(maxWidth: .infinity, minHeight: 283, alignment: .top)
+            .frame(maxWidth: .infinity, minHeight: 283, maxHeight: .infinity, alignment: .top)
             .background(OL.Colors.ground, in: RoundedRectangle(cornerRadius: OL.Metrics.surfaceRadius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: OL.Metrics.surfaceRadius, style: .continuous))
             .onTapGesture(perform: onTap)

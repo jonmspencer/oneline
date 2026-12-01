@@ -71,10 +71,13 @@ struct EditorView: View {
         .padding(.top, OL.Metrics.sheetPadding)
         .padding(.bottom, keyboardUp ? 16 : 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            OL.Colors.ground,
-            in: UnevenRoundedRectangle(topLeadingRadius: OL.Metrics.surfaceRadius, topTrailingRadius: OL.Metrics.surfaceRadius, style: .continuous)
-        )
+        .background {
+            // The card carries on behind the keyboard, so the keyboard's rounded corners
+            // sit on white instead of the atmosphere.
+            UnevenRoundedRectangle(topLeadingRadius: OL.Metrics.surfaceRadius, topTrailingRadius: OL.Metrics.surfaceRadius, style: .continuous)
+                .fill(OL.Colors.ground)
+                .ignoresSafeArea(edges: .bottom)
+        }
         .ignoresSafeArea(.container, edges: .bottom)
         .offset(y: dragOffset)
         .animation(.easeOut(duration: 0.2), value: keyboardUp)

@@ -10,12 +10,14 @@ struct SavedDayCard: View {
     private static let previewLimit = 170
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             preview
                 .font(OL.display(20))
                 .lineSpacing(6)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            // The usual 16pt gap, growing when the card is stretched so the footer stays at its foot.
+            Spacer(minLength: 16)
             VStack(spacing: 0) {
                 Hairline()
                 HStack {
@@ -31,7 +33,7 @@ struct SavedDayCard: View {
         .padding(.horizontal, OL.Metrics.cardPadding)
         .padding(.top, OL.Metrics.cardPadding)
         .padding(.bottom, 24)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(OL.Colors.ground, in: RoundedRectangle(cornerRadius: OL.Metrics.surfaceRadius, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: OL.Metrics.surfaceRadius, style: .continuous))
         .onTapGesture(perform: onTap)

@@ -12,6 +12,10 @@ struct DatesRow: View {
     private let calendar = Calendar.current
     /// The leading visible date as the row scrolls; drives the month label.
     @State private var scrolledTo: Date?
+    /// Counts resizes of the row (an iPhone Duo folding or opening). Each one rebuilds the
+    /// scroll view, so it starts again from its end, on today.
+    @State private var resizes = 0
+    @State private var rowWidth: CGFloat = 0
 
     private var dates: [Date] {
         (0..<Self.span).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: todayStart) }
@@ -57,6 +61,14 @@ struct DatesRow: View {
             .scrollIndicators(.hidden)
             .scrollPosition(id: $scrolledTo, anchor: .leading)
             .defaultScrollAnchor(.trailing)
+            .id(resizes)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if rowWidth > 0, abs(width - rowWidth) > 1 {
+                scrolledTo = nil
+                resizes += 1
+            }
+            rowWidth = width
         }
     }
 }

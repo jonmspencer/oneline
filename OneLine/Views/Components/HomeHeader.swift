@@ -7,24 +7,38 @@ struct HomeHeader: View {
     let name: String
 
     @State private var headline = ""
+    /// Width of the header. On a wide screen (iPhone Duo open) the headline runs across
+    /// the free space instead of stacking in three short lines.
+    @State private var width: CGFloat = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StreakPill(days: streak)
-                .padding(.horizontal, OL.Metrics.homePadding)
-            HStack(alignment: .center) {
-                Text(headline)
+        HStack(alignment: .headline) {
+            // The streak pill always sits 16pt above the headline, however many lines it runs to.
+            VStack(alignment: .leading, spacing: 16) {
+                StreakPill(days: streak)
+                Text(width >= OL.Metrics.wideWidth ? headline.replacingOccurrences(of: "\n", with: " ") : headline)
                     .font(OL.display(32))
                     .lineSpacing(0)
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                ProfilePicture()
+                    .alignmentGuide(.headline) { $0[VerticalAlignment.center] }
             }
-            .padding(.horizontal, OL.Metrics.homePadding)
+            Spacer()
+            ProfilePicture()
         }
+        .padding(.horizontal, OL.Metrics.homePadding)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear { if headline.isEmpty { headline = Greetings.randomHeadline(for: name) } }
     }
+}
+
+private extension VerticalAlignment {
+    /// The headline's vertical centre. The profile picture centres on the headline itself,
+    /// not on the headline plus the pill above it.
+    enum Headline: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+    static let headline = VerticalAlignment(Headline.self)
 }
 
 /// "223 Day Streak": flame + 14 Regular white on a 10% white glass capsule.
