@@ -4,9 +4,24 @@ import SwiftUI
 /// and the profile picture.
 struct HomeHeader: View {
     let streak: Int
+    /// How many days have an entry, ever. The streak pill shows it by turns with the streak.
+    var logged = 0
     let name: String
+    /// Today has an entry, so the headline comes from `Greetings.headlinesAfterEntry`.
+    var wroteToday = false
+    /// The person's own photo, if they have added one.
+    var photo: Data?
+    /// Tapping the profile picture opens the profile.
+    var onProfile: () -> Void = {}
 
-    @State private var headline = ""
+    /// The headlines picked for this launch, before the name is filled in: one for a day
+    /// still to be written, one for after.
+    @State private var template = ""
+    @State private var templateAfterEntry = ""
+    /// Follows the name and today's entry as they are now, so either shows at once.
+    private var headline: String {
+        Greetings.headline(wroteToday && !templateAfterEntry.isEmpty ? templateAfterEntry : template, for: name)
+    }
     /// Width of the header. On a wide screen (iPhone Duo open) the headline runs across
     /// the free space instead of stacking in three short lines.
     @State private var width: CGFloat = 0
@@ -15,20 +30,27 @@ struct HomeHeader: View {
         HStack(alignment: .headline) {
             // The streak pill always sits 16pt above the headline, however many lines it runs to.
             VStack(alignment: .leading, spacing: 16) {
-                StreakPill(days: streak)
+                StreakPill(days: streak, logged: logged)
                 Text(width >= OL.Metrics.wideWidth ? headline.replacingOccurrences(of: "\n", with: " ") : headline)
                     .font(OL.display(32))
                     .lineSpacing(0)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(OL.Colors.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .alignmentGuide(.headline) { $0[VerticalAlignment.center] }
             }
             Spacer()
-            ProfilePicture()
+            Button(action: onProfile) {
+                ProfilePicture(photo: photo)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Profile")
         }
         .padding(.horizontal, OL.Metrics.homePadding)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onAppear { if headline.isEmpty { headline = Greetings.randomHeadline(for: name) } }
+        .onAppear {
+            if template.isEmpty { template = Greetings.headlines.randomElement() ?? Greetings.headlines[0] }
+            if templateAfterEntry.isEmpty { templateAfterEntry = Greetings.headlinesAfterEntry.randomElement() ?? "" }
+        }
     }
 }
 
@@ -41,30 +63,50 @@ private extension VerticalAlignment {
     static let headline = VerticalAlignment(Headline.self)
 }
 
-/// "223 Day Streak": flame + 14 Regular white on a 10% white glass capsule.
-/// On appear the badge fades in, then the count rolls up to the real streak.
+/// "223 Day Streak": flame + 14 Regular on the theme's streak capsule (Classic: white on
+/// 10% white glass). On appear the badge fades in, then the count rolls up to the real streak.
+/// Every ten seconds it turns between the streak and how many days are logged, the words
+/// rolling over as the month label's do (`RollingText`).
 struct StreakPill: View {
     let days: Int
+    var logged = 0
 
+    @Environment(\.look) private var look
     @State private var shown = false
     @State private var displayed = 0
+    /// Showing the days logged in place of the streak.
+    @State private var showsLogged = false
+
+    private var label: String {
+        if showsLogged { return logged == 1 ? "1 Day Logged" : "\(logged) Days Logged" }
+        return displayed == 1 ? "1 Day Streak" : "\(displayed) Day Streak"
+    }
 
     var body: some View {
         HStack(spacing: 6) {
-            Image("icon-flame")
+            // The flame for the streak; a solid circle with a check for days logged.
+            Image(showsLogged ? "icon-check-circle" : "icon-flame")
                 .resizable()
                 .frame(width: 16, height: 16)
-            RollingText(displayed == 1 ? "1 Day Streak" : "\(displayed) Day Streak", font: OL.text(14), color: .white, duration: 0.18)
+            RollingText(label, font: OL.text(14), color: look.backdrop.ink, duration: showsLogged ? 0.35 : 0.18)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(look.backdrop.ink)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Color.white.opacity(0.10), in: Capsule())
+        .background { Plated(plate: look.streak, shape: Capsule()) }
         .opacity(shown ? 1 : 0)
         .onAppear {
             guard !shown else { return }
             withAnimation(.easeOut(duration: 0.45)) { shown = true }
             Task { await rollUp(to: days) }
+        }
+        .task {
+            // Nothing to turn to until a day is logged.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled else { return }
+                showsLogged = logged > 0 && !showsLogged
+            }
         }
         .onChange(of: days) { _, target in
             // A new line was written: roll from where we are to the new count.
@@ -88,14 +130,46 @@ struct StreakPill: View {
     }
 }
 
-/// 98pt rounded square, radius 32. A placeholder photo until profiles exist.
+/// 98pt rounded square, radius 32 (Figma "Profile Pic", 49:2781): the person's photo, or
+/// the Empty variant, on Classic a black tile with a white user icon.
 struct ProfilePicture: View {
+    var photo: Data?
+
+    @Environment(\.look) private var look
+
     var body: some View {
-        Image("avatar-placeholder")
-            .resizable()
-            .scaledToFill()
-            .frame(width: 98, height: 98)
-            .background(Color.black)
-            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: 32, style: .continuous)
+        Group {
+            if let photo, let image = UIImage(data: photo) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image("icon-user")
+                    .resizable()
+                    .frame(width: OL.Metrics.iconSize, height: OL.Metrics.iconSize)
+                    .foregroundStyle(look.onTile)
+            }
+        }
+        .frame(width: 98, height: 98)
+        // The fill, then the clip, as the black tile has always been drawn. Glass adds a
+        // blur behind it; an edge or a rim goes on top, and only on the empty tile.
+        .background(look.tile.tint)
+        .background {
+            if look.tile.system != nil, photo == nil {
+                SystemPane(plate: look.tile, shape: shape)
+            } else if let blur = look.tile.blur {
+                BackdropBlur(radius: blur)
+            }
+        }
+        .clipShape(shape)
+        .overlay {
+            if photo == nil, let edge = look.tile.edge {
+                shape.strokeBorder(edge, lineWidth: look.tile.edgeWidth)
+            }
+            if photo == nil, look.tile.rim {
+                shape.strokeBorder(Plate.rimLight, lineWidth: 1)
+            }
+        }
     }
 }

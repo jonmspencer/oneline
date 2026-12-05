@@ -1,19 +1,61 @@
+import PhotosUI
 import SwiftUI
 import SwiftData
+
+/// A photo and the day it belongs to, for the photo sheet.
+struct PhotoRef {
+    let day: Day
+    let photo: DayPhoto
+}
 
 struct MainView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(ToastCenter.self) private var toasts
     @Query(sort: \Day.date, order: .reverse) private var days: [Day]
 
-    @AppStorage("displayName") private var displayName = "Jonathan"
+    /// The person's name and photo now come from their profile, set on first launch.
+    @Query(sort: \Profile.updatedAt, order: .reverse) private var profiles: [Profile]
+    private var displayName: String { profiles.first?.trimmedName ?? "" }
+    /// The profile being shown in its sheet, opened from the profile picture.
+    @State private var openProfile: Profile?
+    @State private var profileUp = false
+    /// The photo being shown in its sheet.
+    @State private var viewing: PhotoRef?
+    @State private var photoUp = false
+    /// All Entries, over Home's own background. `-openAll` is a screenshot hook.
+    @State private var allUp = ProcessInfo.processInfo.arguments.contains("-openAll")
+    @AppStorage(Backgrounds.key) private var backgroundChoice = ""
+    @AppStorage(Theme.key) private var themeName = ""
+
+    /// How far to fade the background under All Entries, whose words sit straight on it:
+    /// not at all for a calm one, partly for a busy one, further for a loud one. No blur.
+    /// Paper, Night and Time of Day bring their own calm ground.
+    private var allEntriesDim: Double? {
+        guard Theme(stored: themeName).ground == .chosen else { return nil }
+        switch Backgrounds.traits(of: Backgrounds.look(for: backgroundChoice)).busy {
+        case .calm: return nil
+        case .busy: return 0.6
+        case .loud: return 0.75
+        }
+    }
+    /// Picked photos still being read in. A day is never discarded as empty while this is above zero.
+    @State private var importing = 0
     @State private var editing: Day?
+    /// What the day held when the editor opened, to tell a real save from a look.
+    @State private var openedText = ""
     @State private var editorMode: EditorView.Mode = .fresh
+    /// The editor was opened with Add More, so it opens with the keyboard up.
+    @State private var addingMore = false
     /// One explicit slide drives the sheet: offset off-screen → in place, and back.
     @State private var sheetUp = false
     /// Set once the slide has landed; only then does the editor ask for the keyboard,
     /// so keyboard avoidance never reshapes the sheet mid-flight.
     @State private var sheetSettled = false
+    /// The entry card's frame on screen, which the editor grows out of and returns to.
+    @State private var cardFrame: CGRect = .zero
+    /// Screenshot hook: `-slowSheet` stretches the open and close so they can be inspected.
+    private let sheetPace: Double = ProcessInfo.processInfo.arguments.contains("-slowSheet") ? 8 : 1
     /// Local start of today; refreshed when the day rolls over so the card and list follow midnight.
     @State private var todayStart = Calendar.current.startOfDay(for: .now)
     /// The day picked in the dates row. Main shows that day's entry under the row.
@@ -25,6 +67,10 @@ struct MainView: View {
     private var isEditing: Bool { editing != nil }
     private var today: Day? { days.first { $0.date == todayStart } }
     private var pastDays: [Day] { days.filter { $0.date < todayStart } }
+    /// Today has an entry. `-wroteToday` is a screenshot hook for the headline that follows one.
+    private var wroteToday: Bool {
+        today?.isEmpty == false || ProcessInfo.processInfo.arguments.contains("-wroteToday")
+    }
 
     /// Consecutive days with a line, counted back from today (or from yesterday if today
     /// hasn't been written yet).
@@ -51,8 +97,8 @@ struct MainView: View {
                 let bleed = geo.size.width < OL.Metrics.wideWidth ? geo.safeAreaInsets.trailing : 0
                 ScrollView {
                     VStack(spacing: 24) {
-                        HomeHeader(streak: streak, name: displayName)
-                        DatesRow(days: days, todayStart: todayStart, selected: $selectedDate)
+                        HomeHeader(streak: streak, logged: days.filter { !$0.isEmpty }.count, name: displayName, wroteToday: wroteToday, photo: profiles.first?.photo, onProfile: showProfile)
+                        DatesRow(days: days, todayStart: todayStart, selected: $selectedDate, onAll: { withAnimation(OL.Motion.ease(0.3)) { allUp = true } })
                             // Keeps its own height; the spare height all goes to the card.
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.trailing, -bleed)
@@ -63,19 +109,46 @@ struct MainView: View {
                                 PrimaryEntryCard(
                                     todayText: today?.text,
                                     onTap: { openToday(withPrompt: false) },
-                                    onPrompt: { openToday(withPrompt: true) }
+                                    onPrompt: { openToday(withPrompt: true) },
+                                    onAdd: { openToday(withPrompt: false, adding: true) },
+                                    photos: today?.sortedPhotos ?? [],
+                                    // Picked from Home, the photos land in today's entry, opened to write beside them.
+                                    onPhotos: { items in
+                                        openToday(withPrompt: false)
+                                        addPhotos(items)
+                                    },
+                                    onOpenPhoto: { photo in
+                                        if let today { showPhoto(photo, in: today) }
+                                    }
                                 )
                             } else if let day = days.first(where: { $0.date == selectedDate }), !day.isEmpty {
-                                SavedDayCard(day: day) { openExisting(day) }
+                                SavedDayCard(
+                                    day: day,
+                                    onOpenPhoto: { showPhoto($0, in: day) },
+                                    onAdd: { openExisting(day, adding: true) },
+                                    onPhotos: { items in
+                                        openExisting(day)
+                                        addPhotos(items, to: day)
+                                    }
+                                ) { openExisting(day) }
                             } else {
                                 // Nothing on that day yet: invite a line, written now but filed there.
                                 PrimaryEntryCard(
                                     todayText: nil,
                                     placeholder: "Add a line for \(OLDate.shortDay.string(from: selectedDate))...",
                                     onTap: { openRetro(selectedDate, withPrompt: false) },
-                                    onPrompt: { openRetro(selectedDate, withPrompt: true) }
+                                    onPrompt: { openRetro(selectedDate, withPrompt: true) },
+                                    onPhotos: { items in
+                                        openRetro(selectedDate, withPrompt: false)
+                                        addPhotos(items)
+                                    }
                                 )
                             }
+                        }
+                        // Where the card sits on screen: the editor grows out of this frame.
+                        // Held still while the editor is open, so the flight has one fixed origin.
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            if editing == nil { cardFrame = frame }
                         }
                         .padding(.horizontal, OL.Metrics.homePadding)
                         .padding(.trailing, -bleed)
@@ -95,39 +168,106 @@ struct MainView: View {
                     .frame(minHeight: geo.size.height)
                 }
                 .scrollIndicators(.hidden)
-                .opacity(sheetUp ? 0 : 1)
+                .opacity(sheetUp || allUp ? 0 : 1)
                 .scaleEffect(sheetUp ? 0.98 : 1)
-                .allowsHitTesting(!isEditing)
+                .allowsHitTesting(!isEditing && !allUp)
             }
             // Main has nothing to type in; the editor's keyboard must not resize it.
             .ignoresSafeArea(.keyboard)
 
+            if allUp, let dim = allEntriesDim {
+                // The background at a lower opacity, over the app's black.
+                Color.black.opacity(dim)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+
+            if allUp {
+                AllEntriesView(days: days, onBack: { withAnimation(OL.Motion.ease(0.3)) { allUp = false } }) { day in
+                    // The entry opens over the list, and closing it comes back here.
+                    openExisting(day)
+                }
+                .transition(.opacity)
+            }
+
             if let day = editing {
-                EditorView(
-                    day: day,
-                    mode: editorMode,
-                    name: displayName,
-                    autoFocus: editorMode == .fresh && !ProcessInfo.processInfo.arguments.contains("-keyboardDown"),
-                    focusReady: sheetSettled,
-                    onPrompt: { requestPrompt(for: day) },
-                    onSave: { addition in close(day, addition: addition) },
-                    onDismiss: { addition in close(day, addition: addition) }
-                )
-                .offset(y: sheetUp ? 0 : UIScreen.main.bounds.height)
+                // The editor grows out of the entry card and shrinks back into it.
+                GeometryReader { geo in
+                    // Open, the sheet fills the width of a standard iPhone. Only Duo (wide when
+                    // open, a trailing safe-area strip when closed) keeps the card's side margins.
+                    let isDuo = geo.size.width >= OL.Metrics.wideWidth || geo.safeAreaInsets.trailing > 0
+                    let margin = isDuo ? OL.Metrics.homePadding : 0
+                    // Closed, the editor is the entry card: scaled down to the card's width
+                    // and sitting on its top edge (see `CardZoom`). Open, it is itself.
+                    let space = geo.frame(in: .global)
+                    let fromCard = cardFrame.width > 0
+                    EditorView(
+                        day: day,
+                        mode: editorMode,
+                        name: displayName,
+                        autoFocus: (editorMode == .fresh || addingMore) && !ProcessInfo.processInfo.arguments.contains("-keyboardDown"),
+                        focusReady: sheetSettled,
+                        onPrompt: { requestPrompt(for: day) },
+                        onSave: { addition in close(day, addition: addition) },
+                        onDismiss: { addition in close(day, addition: addition) },
+                        onPhotos: { items in addPhotos(items, to: day) },
+                        onOpenPhoto: { showPhoto($0, in: day) }
+                    )
+                    .padding(.horizontal, margin)
+                    // The editor takes touches once it has landed, and none on its way out.
+                    .allowsHitTesting(sheetSettled)
+                    .modifier(CardZoom(
+                        progress: sheetUp ? 1 : 0,
+                        scale: fromCard ? cardFrame.width / max(geo.size.width - 2 * margin, 1) : 0.9,
+                        offset: fromCard ? CGSize(width: cardFrame.midX - space.midX, height: cardFrame.minY - space.minY) : .zero
+                    ))
+                }
                 .transition(.identity)
                 .zIndex(1)
                 .onAppear {
-                    withAnimation(.spring(duration: 0.45, bounce: 0.08)) { sheetUp = true }
+                    withAnimation(OL.Motion.ease(OL.Motion.cardInSeconds * sheetPace)) { sheetUp = true }
                     Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(480))
+                        try? await Task.sleep(for: .milliseconds(Int((OL.Motion.cardInSeconds * 1000 + 20) * sheetPace)))
                         sheetSettled = true
                     }
                 }
+            }
+
+            // Bottom drawers rise from the foot of the screen and leave the same way.
+            if let profile = openProfile {
+                ProfileView(profile: profile, onDone: hideProfile)
+                    .drawerRise(profileUp)
+                    // Only a drawer that is up takes touches, never one on its way out.
+                    .allowsHitTesting(profileUp)
+                    .transition(.identity)
+                    .zIndex(2)
+                    .onAppear {
+                        withAnimation(OL.Motion.drawerIn) { profileUp = true }
+                    }
+            }
+
+            if let viewing {
+                // The gallery is a layer of its own: it fades in over whatever is open.
+                GalleryLightbox(day: viewing.day, first: viewing.photo, onDone: hidePhoto)
+                    .opacity(photoUp ? 1 : 0)
+                    .allowsHitTesting(photoUp)
+                    .transition(.identity)
+                    .zIndex(3)
+                    .onAppear {
+                        withAnimation(OL.Motion.drawerIn) { photoUp = true }
+                    }
             }
         }
         .task { applyLaunchArguments() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshToday() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { refreshToday() } }
+        .onChange(of: editing?.id) { if let day = editing { openedText = Self.written(day) } }
+        .sensoryFeedback(OL.Motion.pageFeel, trigger: profileUp)
+        .sensoryFeedback(OL.Motion.pageFeel, trigger: sheetUp)
+        .sensoryFeedback(OL.Motion.pageFeel, trigger: photoUp)
+        .sensoryFeedback(OL.Motion.pageFeel, trigger: allUp)
+        .sensoryFeedback(OL.Haptics.level1, trigger: selectedDate)
     }
 
     private func refreshToday() {
@@ -136,12 +276,53 @@ struct MainView: View {
         todayStart = start
     }
 
+    // MARK: - Profile
+
+    private func showProfile() {
+        profileUp = false
+        openProfile = Profile.current(in: context)
+    }
+
+    private func hideProfile() {
+        withAnimation(OL.Motion.drawerOut) { profileUp = false }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(OL.Motion.drawerOutSeconds))
+            openProfile = nil
+        }
+    }
+
+    // MARK: - Photos
+
+    /// Reads picked photos into a day: the one given, or the one open in the editor.
+    private func addPhotos(_ items: [PhotosPickerItem], to day: Day? = nil) {
+        guard let day = day ?? editing else { return }
+        importing += 1
+        Task { @MainActor in
+            await DayPhotos.add(items, to: day, in: context)
+            importing -= 1
+        }
+    }
+
+    private func showPhoto(_ photo: DayPhoto, in day: Day) {
+        photoUp = false
+        viewing = PhotoRef(day: day, photo: photo)
+    }
+
+    private func hidePhoto() {
+        withAnimation(OL.Motion.drawerOut) { photoUp = false }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(OL.Motion.drawerOutSeconds))
+            viewing = nil
+        }
+    }
+
     // MARK: - Opening
 
     /// The card: today's day, created on first tap. A day with a first line already opens
     /// as an existing entry (Figma 39:1801); a fresh one gets the greeting and Prompt Me.
-    private func openToday(withPrompt: Bool) {
+    private func openToday(withPrompt: Bool, adding: Bool = false) {
         refreshToday()
+        addingMore = adding
         let day: Day
         if let existing = today {
             day = existing
@@ -149,7 +330,8 @@ struct MainView: View {
             day = Day()
             context.insert(day)
         }
-        if day.isEmpty {
+        // A day with photos but no words yet still opens fresh, with the ask to write.
+        if !day.hasWriting {
             editorMode = .fresh
             if withPrompt { day.prompt = PromptPool.next(excluding: day.prompt) }
         } else {
@@ -178,15 +360,22 @@ struct MainView: View {
         }
         day.createdAt = .now
         day.updatedAt = .now
+        addingMore = false
         editorMode = .fresh
         if withPrompt { day.prompt = PromptPool.next(excluding: day.prompt) }
         present(day)
     }
 
-    private func openExisting(_ day: Day) {
+    private func openExisting(_ day: Day, adding: Bool = false) {
+        addingMore = adding
         // Views count only once the line exists; the original writing session is not a view.
-        day.viewCount += 1
-        editorMode = .existing
+        // A day of photos alone has no line yet, so it opens fresh.
+        if day.hasWriting {
+            day.viewCount += 1
+            editorMode = .existing
+        } else {
+            editorMode = .fresh
+        }
         present(day)
     }
 
@@ -210,6 +399,8 @@ struct MainView: View {
 
     private func addPromptBlock(to day: Day, excluding previous: String?) {
         let block = DayBlock(text: "", prompt: PromptPool.next(excluding: previous))
+        // A prompt asked more than half an hour after the last words gets its own time.
+        block.startsNewTime = !day.isOpenForWriting
         block.day = day
         context.insert(block)
     }
@@ -219,24 +410,33 @@ struct MainView: View {
     /// Save and swipe-down do the same thing: everything typed is already autosaved, an
     /// addendum is committed, unanswered prompt blocks are dropped, and an untouched day
     /// (unless it holds a prompt to come back to) is removed.
+    /// Everything written on a day, for comparing before and after.
+    private static func written(_ day: Day) -> String {
+        ([day.trimmedText] + day.sortedBlocks.map(\.trimmedText) + ["\(day.sortedPhotos.count) photos"]).joined(separator: "\n")
+    }
+
     private func close(_ day: Day, addition: String) {
         day.text = day.trimmedText
         let extra = addition.trimmingCharacters(in: .whitespacesAndNewlines)
         if !extra.isEmpty {
             let block = DayBlock(text: extra)
+            // "Something more to add?" only shows once the last words are half an hour old.
+            block.startsNewTime = true
+            block.writtenAt = .now
             block.day = day
             context.insert(block)
         }
         for stale in day.sortedBlocks where stale.trimmedText.isEmpty {
             context.delete(stale)
         }
-        let discard = day.isEmpty && extra.isEmpty && (day.prompt == nil || !day.isToday)
+        let discard = importing == 0 && day.isEmpty && extra.isEmpty && (day.prompt == nil || !day.isToday)
         if !discard { day.updatedAt = .now }
+        if !discard, !extra.isEmpty || Self.written(day) != openedText { toasts.show("Entry Saved") }
 
         sheetSettled = false
-        withAnimation(.spring(duration: 0.4, bounce: 0)) { sheetUp = false }
+        withAnimation(OL.Motion.ease(OL.Motion.cardOutSeconds * sheetPace)) { sheetUp = false }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(420))
+            try? await Task.sleep(for: .milliseconds(Int((OL.Motion.cardOutSeconds * 1000 + 20) * sheetPace)))
             editing = nil
             if discard { context.delete(day) }
         }
@@ -246,8 +446,35 @@ struct MainView: View {
 
     private func applyLaunchArguments() {
         let args = ProcessInfo.processInfo.arguments
+        if args.contains("-samplePhoto") {
+            // Transient: shows the photo states without touching what is saved.
+            let sample = Profile()
+            sample.name = "Jonathan"
+            sample.photo = UIImage(named: "avatar-placeholder")?.jpegData(compressionQuality: 0.85)
+            profileUp = false
+            openProfile = sample
+        } else if args.contains("-openProfile") {
+            showProfile()
+        }
+        #if DEBUG
+        if let folder = Preferences.launchValue(after: "-seedPhotosFrom") { QASeed.seedPhotos(from: folder, into: context) }
+        if args.contains("-openPhoto") {
+            // Screenshot hook: today's featured photo in its sheet, once the seeded day is in.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                if let day = today, let photo = day.featuredPhoto { showPhoto(photo, in: day) }
+            }
+        }
+        #endif
         if args.contains("-seedPastDays") { QASeed.insertIfNeeded(into: context) }
         if args.contains("-removeSeededDays") { QASeed.remove(from: context) }
+        if let seconds = Preferences.launchValue(after: "-closeEditorAfter").flatMap(Double.init) {
+            // Screenshot hook: the same as tapping the tick after a pause.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(seconds))
+                if let day = editing { close(day, addition: "") }
+            }
+        }
         if args.contains("-openEditor") {
             openToday(withPrompt: args.contains("-withPrompt"))
         } else if args.contains("-openFirstEntry"), let first = pastDays.first {
@@ -266,5 +493,7 @@ struct MainView: View {
 
 #Preview {
     MainView()
-        .modelContainer(for: [Day.self, DayBlock.self], inMemory: true)
+        .modelContainer(for: [Day.self, DayBlock.self, DayPhoto.self, Profile.self], inMemory: true)
+        .environment(AppleAccount())
+        .environment(ToastCenter())
 }

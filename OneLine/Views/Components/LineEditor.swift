@@ -9,11 +9,14 @@ struct LineEditor<Tag: Hashable>: View {
     let tag: Tag
     @Binding var focus: Tag?
     var placeholder: String = ""
-    var placeholderColor: Color = OL.Colors.placeholder
+    var placeholderColor = OL.Colors.placeholder
+
+    @Environment(\.surface) private var surface
 
     var body: some View {
         GrowingTextView(
             text: $text,
+            ink: UIColor(surface.ink),
             isFocused: focus == tag,
             onFocusChange: { focused in
                 if focused { focus = tag } else if focus == tag { focus = nil }
@@ -34,15 +37,17 @@ struct LineEditor<Tag: Hashable>: View {
 
 private struct GrowingTextView: UIViewRepresentable {
     @Binding var text: String
+    /// The colour of the writing: the surface's ink.
+    var ink: UIColor
     var isFocused: Bool
     var onFocusChange: (Bool) -> Void
 
     static let font = UIFont(name: OL.FontName.light, size: 20) ?? .systemFont(ofSize: 20, weight: .light)
 
-    static var attributes: [NSAttributedString.Key: Any] {
+    private var attributes: [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 6
-        return [.font: font, .paragraphStyle: paragraph, .foregroundColor: UIColor.black]
+        return [.font: Self.font, .paragraphStyle: paragraph, .foregroundColor: ink]
     }
 
     func makeUIView(context: Context) -> UITextView {
@@ -51,18 +56,22 @@ private struct GrowingTextView: UIViewRepresentable {
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
-        view.typingAttributes = Self.attributes
-        view.attributedText = NSAttributedString(string: text, attributes: Self.attributes)
+        view.typingAttributes = attributes
+        view.attributedText = NSAttributedString(string: text, attributes: attributes)
         view.delegate = context.coordinator
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        context.coordinator.ink = ink.cgColor
         return view
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        if view.text != text {
-            view.attributedText = NSAttributedString(string: text, attributes: Self.attributes)
+        // Rewritten when the words differ, or when a change of theme has changed their colour.
+        let recoloured = context.coordinator.ink != ink.cgColor
+        context.coordinator.ink = ink.cgColor
+        if view.text != text || recoloured {
+            view.attributedText = NSAttributedString(string: text, attributes: attributes)
         }
-        view.typingAttributes = Self.attributes
+        view.typingAttributes = attributes
         if isFocused && !view.isFirstResponder {
             DispatchQueue.main.async { view.becomeFirstResponder() }
         } else if !isFocused && view.isFirstResponder {
@@ -80,6 +89,8 @@ private struct GrowingTextView: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: GrowingTextView
+        /// The colour the writing was last drawn in.
+        var ink: CGColor?
         init(_ parent: GrowingTextView) { self.parent = parent }
 
         func textViewDidChange(_ textView: UITextView) {

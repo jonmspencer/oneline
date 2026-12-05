@@ -23,13 +23,18 @@ enum OL {
         static let lavender = Color(hex: 0xA88BDF)
     }
 
+    /// Colours that follow the theme and the surface they are drawn on (see `Look`). On
+    /// Classic's white card and sheet they are the Figma values: black ink, white ground,
+    /// a 10% hairline, a 40% placeholder.
     enum Colors {
-        static let ink = Color.black
-        static let ground = Color.white
+        static let ink = Tone(role: .ink)
+        static let ground = Tone(role: .ground)
         /// Solid fallback where a gradient can't be used.
         static let accent = Palette.blue
-        static let hairline = Color.black.opacity(0.10)
-        static let placeholder = Color.black.opacity(0.40)
+        static let hairline = Tone(role: .hairline)
+        static let placeholder = Tone(role: .placeholder)
+        /// The quietest ask: "Something more to add?".
+        static let faint = Tone(role: .faint)
     }
 
     enum Gradients {

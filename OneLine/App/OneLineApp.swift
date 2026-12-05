@@ -3,10 +3,14 @@ import SwiftData
 
 @main
 struct OneLineApp: App {
+    @State private var apple = AppleAccount()
+    private let container = DataStore.makeContainer()
+
     var body: some Scene {
         WindowGroup {
-            MainView()
+            RootView()
+                .environment(apple)
         }
-        .modelContainer(for: [Day.self, DayBlock.self])
+        .modelContainer(container)
     }
 }

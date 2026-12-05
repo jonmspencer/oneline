@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import SwiftData
 
@@ -12,12 +13,13 @@ import SwiftData
 /// - `.fresh`: today, nothing written yet — greeting header, placeholder, Prompt Me pill,
 ///   date / time footer.
 /// - `.existing`: a day with a first line, today or past — no header text, its date at the
-///   top, stats footer. The latest block stays open for six hours on its own day; otherwise a
+///   top, stats footer. The latest block stays open for half an hour after its last words, on its own day; otherwise a
 ///   dated break and "Something more to add?" appear. Past midnight the break is immediate.
 struct EditorView: View {
     enum Mode { case fresh, existing }
 
     @Environment(\.modelContext) private var context
+    @Environment(\.look) private var look
     @Bindable var day: Day
     let mode: Mode
     let name: String
@@ -28,6 +30,9 @@ struct EditorView: View {
     /// Called with the addendum text (possibly empty) when the user saves or dismisses.
     let onSave: (String) -> Void
     let onDismiss: (String) -> Void
+    /// Photos picked with Add Photos, and a tap on one in the strip.
+    var onPhotos: ([PhotosPickerItem]) -> Void = { _ in }
+    var onOpenPhoto: (DayPhoto) -> Void = { _ in }
 
     @State private var focus: Field?
     @State private var addition = ""
@@ -44,39 +49,48 @@ struct EditorView: View {
     @State private var keyboardUp = false
 
     var body: some View {
-        // Header, content and bottom row scroll together as one entry. On a short entry the
-        // bottom row still sits at the foot of the sheet, thanks to the minimum height.
-        GeometryReader { geo in
-            ScrollView {
-                VStack(spacing: 0) {
-                    header
-                        .padding(.bottom, 16)
-                        .overlay(alignment: .bottom) { Hairline() }
-                        .contentShape(Rectangle())
-                        .highPriorityGesture(dismissDrag)
+        // The header stays put at the top of the sheet, so the tick is always in reach.
+        // Content and bottom row scroll under it as one entry. On a short entry the bottom
+        // row still sits at the foot of the sheet, thanks to the minimum height.
+        VStack(spacing: 0) {
+            header
+                .padding(.bottom, 16)
+                .overlay(alignment: .bottom) { Hairline() }
+                .contentShape(Rectangle())
+                .highPriorityGesture(dismissDrag)
+                .padding(.horizontal, OL.Metrics.sheetPadding)
 
-                    content
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        content
 
-                    Spacer(minLength: 0)
+                        Spacer(minLength: 0)
 
-                    bottomRow
+                        bottomRow
+                            .ridesSheetFoot()
+                    }
+                    // The sheet's side padding sits inside the scroll, so the photo strip can
+                    // run through it to the sheet's edges.
+                    .padding(.horizontal, OL.Metrics.sheetPadding)
+                    .frame(minHeight: geo.size.height)
                 }
-                .frame(minHeight: geo.size.height)
+                .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+                .defaultScrollAnchor(.top)
             }
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.top)
         }
-        .padding(.horizontal, OL.Metrics.sheetPadding)
+        // While the sheet grows out of the entry card, the contents travel with its
+        // edges (see `CardMorph`). At rest both offsets are zero.
+        .ridesSheetTop()
         .padding(.top, OL.Metrics.sheetPadding)
         .padding(.bottom, keyboardUp ? 16 : 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onSurface(look.sheet)
         .background {
             // The card carries on behind the keyboard, so the keyboard's rounded corners
-            // sit on white instead of the atmosphere.
-            UnevenRoundedRectangle(topLeadingRadius: OL.Metrics.surfaceRadius, topTrailingRadius: OL.Metrics.surfaceRadius, style: .continuous)
-                .fill(OL.Colors.ground)
-                .ignoresSafeArea(edges: .bottom)
+            // sit on the sheet instead of the atmosphere.
+            SheetPlate()
         }
         .ignoresSafeArea(.container, edges: .bottom)
         .offset(y: dragOffset)
@@ -84,7 +98,14 @@ struct EditorView: View {
         .onAppear { greeting = Greetings.random(for: name) }
         .onChange(of: focusReady) { _, ready in
             if ready && autoFocus && focus == nil {
-                focus = (mode == .fresh || latestBlockIsOpen) ? .line : .addition
+                if mode == .fresh {
+                    focus = .line
+                } else if latestBlockIsOpen {
+                    // Still inside the latest block's hours: carry on where the writing stopped.
+                    focus = blocks.last.map { .block($0.id) } ?? .line
+                } else {
+                    focus = .addition
+                }
             }
         }
         .onChange(of: blocks.count) { old, new in
@@ -116,20 +137,17 @@ struct EditorView: View {
 
     // MARK: - Blocks
 
-    /// A block stays open for six hours from when it began: within that window you keep
-    /// writing in it. After that a new dated block opens below.
-    private static let openWindow: TimeInterval = 6 * 60 * 60
+    /// Blocks written before `DayBlock.startsNewTime` was kept were split six hours apart
+    /// from their starts. They keep that, so older entries look as they always did.
+    private static let olderWindow: TimeInterval = 6 * 60 * 60
 
     private var blocks: [DayBlock] { day.sortedBlocks }
 
-    private var latestBlockStart: Date {
-        blocks.last?.createdAt ?? day.createdAt
-    }
+    private var latestBlockStart: Date { day.lastWrittenAt }
 
-    /// Open only on its own day: midnight closes every block, whatever the clock says.
-    private var latestBlockIsOpen: Bool {
-        sameDay(latestBlockStart, .now) && Date.now.timeIntervalSince(latestBlockStart) < Self.openWindow
-    }
+    /// Writing within half an hour of the last words carries on; after that, or past
+    /// midnight, a new timestamp line opens below (see `Day.isOpenForWriting`).
+    private var latestBlockIsOpen: Bool { day.isOpenForWriting }
 
     /// The date of the block just above addition `index` — the entry itself for the first one.
     private func blockDate(before index: Int) -> Date {
@@ -138,9 +156,10 @@ struct EditorView: View {
 
     /// A block started inside the previous block's window, on the same day, is a continuation.
     private func needsBreak(at index: Int) -> Bool {
+        if let decided = blocks[index].startsNewTime { return decided }
         let previous = blockDate(before: index)
         let start = blocks[index].createdAt
-        return !sameDay(start, previous) || start.timeIntervalSince(previous) >= Self.openWindow
+        return !sameDay(start, previous) || start.timeIntervalSince(previous) >= Self.olderWindow
     }
 
     private func sameDay(_ a: Date, _ b: Date) -> Bool {
@@ -189,12 +208,19 @@ struct EditorView: View {
                     .padding(.bottom, 23)
             }
 
+            // The day's photos, under everything written so far.
+            let photos = day.sortedPhotos
+            if !photos.isEmpty {
+                PhotoStrip(photos: photos, onOpen: onOpenPhoto)
+                    .padding(.bottom, 24)
+            }
+
             if mode == .existing && !latestBlockIsOpen {
                 TimelineView(.everyMinute) { context in
                     DateTimeFooter(date: context.date, showsDate: !sameDay(context.date, latestBlockStart))
                 }
                 .padding(.bottom, 16)
-                LineEditor(text: $addition, tag: Field.addition, focus: $focus, placeholder: "Something more to add?", placeholderColor: Color.black.opacity(0.24))
+                LineEditor(text: $addition, tag: Field.addition, focus: $focus, placeholder: "Something more to add?", placeholderColor: OL.Colors.faint)
                     .padding(.bottom, 24)
             }
         }
@@ -222,7 +248,10 @@ struct EditorView: View {
 
     private var lineField: some View {
         LineEditor(text: $day.text, tag: Field.line, focus: $focus, placeholder: mode == .fresh ? "Write just one line..." : "")
-            .onChange(of: day.text) { day.updatedAt = .now }
+            .onChange(of: day.text) {
+                day.updatedAt = .now
+                day.writtenAt = .now
+            }
     }
 
     // MARK: - Chrome
@@ -248,17 +277,18 @@ struct EditorView: View {
     private var bottomRow: some View {
         if mode == .fresh {
             TimelineView(.everyMinute) { context in
-                PromptBottomRow(date: context.date, showsDateTime: !keyboardUp, onPrompt: onPrompt)
+                PromptBottomRow(date: context.date, showsDateTime: !keyboardUp, onPrompt: onPrompt, onPhotos: onPhotos)
             }
         } else {
             // An existing entry already shows its date at the top, and a date never appears
             // twice on one entry — so the bottom row is the stats footer. While the latest
             // block is still open (Figma 39:1801) Prompt Me stays and only journaled time shows.
             VStack(alignment: .leading, spacing: 16) {
-                if latestBlockIsOpen {
-                    HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    if latestBlockIsOpen {
                         PillButton(title: "Prompt Me", icon: "icon-lightbulb", action: onPrompt)
                     }
+                    AddPhotosPill(onPick: onPhotos)
                 }
                 if !keyboardUp {
                     StatsFooter(
@@ -319,6 +349,9 @@ private struct BlockField: View {
 
     var body: some View {
         LineEditor(text: $block.text, tag: EditorView.Field.block(block.id), focus: $focus, placeholder: placeholder)
-            .onChange(of: block.text) { onEdit() }
+            .onChange(of: block.text) {
+                block.writtenAt = .now
+                onEdit()
+            }
     }
 }

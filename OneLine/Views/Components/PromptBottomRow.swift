@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// Figma "Prompt Bottom Row": the Prompt Me pill, then (unless the keyboard is up)
@@ -6,13 +7,23 @@ struct PromptBottomRow: View {
     let date: Date
     var showsPrompt: Bool = true
     var showsDateTime: Bool = true
+    /// The solid pill: Prompt Me, or on a card that already has an entry, Add More.
+    var primary = "Prompt Me"
+    var primaryIcon = "icon-lightbulb"
     var onPrompt: () -> Void = {}
+    /// Given, the row also carries Add Photos.
+    var onPhotos: (([PhotosPickerItem]) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if showsPrompt {
+            if showsPrompt || onPhotos != nil {
                 HStack(spacing: 8) {
-                    PillButton(title: "Prompt Me", icon: "icon-lightbulb", action: onPrompt)
+                    if showsPrompt {
+                        PillButton(title: primary, icon: primaryIcon, action: onPrompt)
+                    }
+                    if let onPhotos {
+                        AddPhotosPill(onPick: onPhotos)
+                    }
                 }
             }
             if showsDateTime {
@@ -52,7 +63,8 @@ struct DateTimeFooter: View {
 struct StatsFooter: View {
     let journaledSeconds: Double
     let viewCount: Int
-    /// Figma 39:1801: within six hours of creation only the journaled time is shown.
+    /// Figma 39:1801: while the latest block is still open (half an hour after its last words)
+    /// only the journaled time is shown.
     var showsViews: Bool = true
 
     private var journaled: String {

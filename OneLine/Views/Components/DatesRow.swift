@@ -7,6 +7,8 @@ struct DatesRow: View {
     let days: [Day]
     let todayStart: Date
     @Binding var selected: Date
+    /// Opens All Entries, from the link at the right of the month.
+    var onAll: () -> Void = {}
 
     private static let span = 60
     private let calendar = Calendar.current
@@ -16,6 +18,7 @@ struct DatesRow: View {
     /// scroll view, so it starts again from its end, on today.
     @State private var resizes = 0
     @State private var rowWidth: CGFloat = 0
+    @Environment(\.look) private var look
 
     private var dates: [Date] {
         (0..<Self.span).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: todayStart) }
@@ -33,10 +36,30 @@ struct DatesRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(spacing: 0) {
-                Rectangle().fill(Color.white.opacity(0.2)).frame(height: 1)
-                RollingText(monthLabel, font: OL.text(14), color: .white)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 16)
+                Hairline()
+                HStack {
+                    RollingText(monthLabel, font: OL.text(14), color: look.backdrop.ink)
+                    Spacer()
+                    Button(action: onAll) {
+                        HStack(spacing: 2) {
+                            Text("All Entries")
+                                .font(OL.text(14))
+                                .underline(!look.linkChevron)
+                            if look.linkChevron {
+                                Image("icon-chevron-right")
+                                    .resizable()
+                                    .frame(width: 16, height: 16)
+                            }
+                        }
+                        .foregroundStyle(look.backdrop.ink)
+                        // A 44pt touch height that takes no room in the row.
+                        .frame(height: 44)
+                        .contentShape(Rectangle())
+                        .padding(.vertical, -13.5)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 16)
             }
             .padding(.horizontal, OL.Metrics.homePadding)
 
@@ -48,7 +71,8 @@ struct DatesRow: View {
                             date: date,
                             isSelected: date == selected,
                             isToday: date == todayStart,
-                            hasLine: day != nil && !(day!.isEmpty)
+                            hasLine: day != nil && !(day!.isEmpty),
+                            photo: day?.featuredPhoto
                         )
                         .onTapGesture {
                             withAnimation(.easeOut(duration: 0.2)) { selected = date }
@@ -73,13 +97,19 @@ struct DatesRow: View {
     }
 }
 
+/// Every variant sits on a 111 background blur, as the component does in Figma.
 /// Figma "Date" component (46:2373): Selected = white with black text; Default (a day
 /// with a line) = 10% white fill and a 1.4pt ring at 20% white; No Entry = 25% black fill, 40% text.
+/// Those are Classic; each theme gives its own three (see `Look`).
 struct DateCircle: View {
     let date: Date
     let isSelected: Bool
     let isToday: Bool
     let hasLine: Bool
+    /// The day's featured photo, shown inside the circle unless the day is selected.
+    var photo: DayPhoto?
+
+    @Environment(\.look) private var look
 
     private static let weekday: DateFormatter = {
         let f = DateFormatter()
@@ -100,20 +130,26 @@ struct DateCircle: View {
         .frame(width: 60, height: 60)
         .background {
             if isSelected {
-                Circle().fill(.white)
-                Circle().strokeBorder(.white, lineWidth: 1)
+                Plated(plate: look.dateSelected, shape: Circle())
+            } else if let photo {
+                // The photo, dimmed so the date stays readable, with the ring a touch stronger.
+                PhotoImage(photo: photo, thumbnail: true)
+                    .clipShape(Circle())
+                Circle().fill(Color.black.opacity(0.32))
+                Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 1.4)
             } else if hasLine {
-                Circle().fill(Color.white.opacity(0.10))
-                Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1.4)
+                Plated(plate: look.dateEntry, shape: Circle())
             } else {
-                Circle().fill(Color.black.opacity(0.25))
+                Plated(plate: look.dateEmpty, shape: Circle())
             }
         }
         .contentShape(Circle())
     }
 
     private var textColor: Color {
-        if isSelected { return OL.Colors.ink }
-        return hasLine ? .white : .white.opacity(0.4)
+        if isSelected { return look.onDateSelected }
+        // A photo is dimmed under the date, so the date on it is white in every theme.
+        if photo != nil { return .white }
+        return hasLine ? look.backdrop.ink : look.onDateEmpty
     }
 }

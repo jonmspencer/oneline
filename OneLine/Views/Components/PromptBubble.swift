@@ -4,18 +4,20 @@ import SwiftUI
 struct PromptBubble: View {
     let text: String
 
+    @Environment(\.surface) private var surface
+
     var body: some View {
         Text(text)
             .font(OL.display(20))
             .lineSpacing(3)
-            .foregroundStyle(OL.Gradients.accentText)
+            .foregroundStyle(surface.accent.text)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             // Never shorter than the refresh and X buttons beside it.
             .frame(maxWidth: .infinity, minHeight: OL.Metrics.circleButton, alignment: .leading)
             .background(
-                OL.Gradients.accentWash,
+                surface.accent.wash,
                 in: UnevenRoundedRectangle(
                     topLeadingRadius: 0,
                     bottomLeadingRadius: 16,

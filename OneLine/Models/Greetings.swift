@@ -14,6 +14,7 @@ enum Greetings {
         "Today never happens again, %@",
         "Let's make it count, %@",
         "You'll be glad you wrote, %@",
+        "Hi, %@",
     ]
 
     /// Headline greetings for Main (Figma 1:147: "Today never / happens again, / Jonathan").
@@ -27,11 +28,29 @@ enum Greetings {
         "Overthink it on the page, %@"
     ]
 
+    /// Headlines for Main once today has an entry. Same shape as `headlines`.
+    static let headlinesAfterEntry: [String] = [
+        "Today is\nkept,\n%@",
+        "Today won\u{2019}t\nbe forgotten,\n%@",
+        "You held on\nto today,\n%@",
+        "Got it down,\n%@",
+        "Nice,\n%@",
+        "Yo \n%@, you did it!",
+    ]
+
     static func randomHeadline(for name: String) -> String {
+        headline(headlines.randomElement() ?? headlines[0], for: name)
+    }
+
+    /// One of `headlines` with the name filled in, or without its name when there is none.
+    static func headline(_ template: String, for name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let template = headlines.randomElement() ?? headlines[0]
         if trimmed.isEmpty {
-            return template.replacingOccurrences(of: ",\n%@", with: "")
+            // The name goes with the comma that leads to it, or, mid-sentence ("Yo %@, you
+            // did it!"), with the comma that follows it.
+            return template
+                .replacingOccurrences(of: ",\\s*%@", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "%@,?[ \\t]*", with: "", options: .regularExpression)
         }
         return String(format: template, trimmed)
     }

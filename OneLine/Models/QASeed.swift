@@ -218,4 +218,39 @@ enum QASeed {
             context.delete(day)
         }
     }
+
+    #if DEBUG
+    /// Screenshot hook (`-seedPhotosFrom <folder>`): attaches the folder's JPEGs to days by
+    /// file name, `d0-…` for today and `d4-…` for four days ago, creating a day that is
+    /// missing. Simulator only, since it reads the Mac's disk. A day that already has photos is left alone.
+    @MainActor
+    static func seedPhotos(from folder: String, into context: ModelContext) {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).filter { $0.hasSuffix(".jpg") }.sorted()
+        var days: [Date: Day] = [:]
+        for day in (try? context.fetch(FetchDescriptor<Day>())) ?? [] { days[day.date] = day }
+        let hadPhotos = Set(days.filter { !$0.value.sortedPhotos.isEmpty }.keys)
+        var next: [Date: Int] = [:]
+        for name in names {
+            guard name.hasPrefix("d"), let ago = Int(name.dropFirst().prefix { $0.isNumber }),
+                  let date = calendar.date(byAdding: .day, value: -ago, to: today), !hadPhotos.contains(date),
+                  let raw = FileManager.default.contents(atPath: folder + "/" + name),
+                  let copies = DayPhotos.reduce(raw) else { continue }
+            let day: Day
+            if let existing = days[date] {
+                day = existing
+            } else {
+                day = Day(date: date)
+                day.text = ago == 0
+                    ? "Walked to the café before the rain and worked there until it stopped."
+                    : "Today I worked on this app idea called one line. I have a tendency to start things, and not finish them, but this one I want to finish, at least for myself."
+                context.insert(day)
+                days[date] = day
+            }
+            DayPhotos.insert(copies, into: day, order: next[date, default: 0], in: context)
+            next[date, default: 0] += 1
+        }
+    }
+    #endif
 }

@@ -7,6 +7,10 @@
 		<string>PPNikkeiJournal-Light.otf</string>
 		<string>PPNikkeiJournal-Regular.otf</string>
 	</array>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
 	<key>UIStatusBarStyle</key>
