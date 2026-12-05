@@ -6,6 +6,8 @@ struct HomeHeader: View {
     let streak: Int
     /// How many days have an entry, ever. The streak pill shows it by turns with the streak.
     var logged = 0
+    /// How many words have been written, ever. The streak pill shows it after the days logged.
+    var words = 0
     let name: String
     /// Today has an entry, so the headline comes from `Greetings.headlinesAfterEntry`.
     var wroteToday = false
@@ -30,7 +32,7 @@ struct HomeHeader: View {
         HStack(alignment: .headline) {
             // The streak pill always sits 16pt above the headline, however many lines it runs to.
             VStack(alignment: .leading, spacing: 16) {
-                StreakPill(days: streak, logged: logged)
+                StreakPill(days: streak, logged: logged, words: words)
                 Text(width >= OL.Metrics.wideWidth ? headline.replacingOccurrences(of: "\n", with: " ") : headline)
                     .font(OL.display(32))
                     .lineSpacing(0)
@@ -65,30 +67,34 @@ private extension VerticalAlignment {
 
 /// "223 Day Streak": flame + 14 Regular on the theme's streak capsule (Classic: white on
 /// 10% white glass). On appear the badge fades in, then the count rolls up to the real streak.
-/// Every ten seconds it turns between the streak and how many days are logged, the words
-/// rolling over as the month label's do (`RollingText`).
+/// Every ten seconds it turns between the streak, how many days are logged and how many words
+/// are written, the words rolling over as the month label's do (`RollingText`).
 struct StreakPill: View {
     let days: Int
     var logged = 0
+    var words = 0
 
     @Environment(\.look) private var look
     @State private var shown = false
     @State private var displayed = 0
     /// Showing the days logged in place of the streak.
     @State private var showsLogged = false
+    /// Showing the words written in place of the streak.
+    @State private var showsWords = false
 
     private var label: String {
+        if showsWords { return words == 1 ? "1 Word Written" : "\(Self.short(words)) Words Written" }
         if showsLogged { return logged == 1 ? "1 Day Logged" : "\(logged) Days Logged" }
         return displayed == 1 ? "1 Day Streak" : "\(displayed) Day Streak"
     }
 
     var body: some View {
         HStack(spacing: 6) {
-            // The flame for the streak; a solid circle with a check for days logged.
-            Image(showsLogged ? "icon-check-circle" : "icon-flame")
+            // The flame for the streak; a solid circle with a check for days logged; a solid circle with an "a" for words.
+            Image(showsWords ? "icon-a-circle" : showsLogged ? "icon-check-circle" : "icon-flame")
                 .resizable()
                 .frame(width: 16, height: 16)
-            RollingText(label, font: OL.text(14), color: look.backdrop.ink, duration: showsLogged ? 0.35 : 0.18)
+            RollingText(label, font: OL.text(14), color: look.backdrop.ink, duration: showsLogged || showsWords ? 0.35 : 0.18)
         }
         .foregroundStyle(look.backdrop.ink)
         .padding(.horizontal, 12)
@@ -105,13 +111,26 @@ struct StreakPill: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 guard !Task.isCancelled else { return }
-                showsLogged = logged > 0 && !showsLogged
+                // Streak, then days logged, then words written, then round again.
+                let afterLogged = showsLogged
+                showsLogged = logged > 0 && !showsLogged && !showsWords
+                showsWords = words > 0 && afterLogged
             }
         }
         .onChange(of: days) { _, target in
             // A new line was written: roll from where we are to the new count.
             Task { await rollUp(to: target) }
         }
+    }
+
+    /// A count in three digits at most: 350, 3.5k, 350k, 25.3m. Cut short, never rounded up.
+    static func short(_ count: Int) -> String {
+        for (unit, suffix) in [(1_000_000, "m"), (1_000, "k")] where count >= unit {
+            let tenths = count * 10 / unit
+            if tenths >= 1000 || tenths % 10 == 0 { return "\(tenths / 10)\(suffix)" }
+            return "\(tenths / 10).\(tenths % 10)\(suffix)"
+        }
+        return "\(count)"
     }
 
     /// Counts from the current value to `target` in at most a dozen rolls over ~0.8s.

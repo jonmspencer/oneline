@@ -97,7 +97,7 @@ struct MainView: View {
                 let bleed = geo.size.width < OL.Metrics.wideWidth ? geo.safeAreaInsets.trailing : 0
                 ScrollView {
                     VStack(spacing: 24) {
-                        HomeHeader(streak: streak, logged: days.filter { !$0.isEmpty }.count, name: displayName, wroteToday: wroteToday, photo: profiles.first?.photo, onProfile: showProfile)
+                        HomeHeader(streak: streak, logged: days.filter { !$0.isEmpty }.count, words: days.reduce(0) { $0 + SavedDayCard.wordCount($1) }, name: displayName, wroteToday: wroteToday, photo: profiles.first?.photo, onProfile: showProfile)
                         DatesRow(days: days, todayStart: todayStart, selected: $selectedDate, onAll: { withAnimation(OL.Motion.ease(0.3)) { allUp = true } })
                             // Keeps its own height; the spare height all goes to the card.
                             .fixedSize(horizontal: false, vertical: true)
