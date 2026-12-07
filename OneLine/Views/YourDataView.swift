@@ -27,6 +27,8 @@ struct YourDataView: View {
                 ShareLink(item: EntriesFile(markdown: EntriesCopy.markdown(for: days)), preview: SharePreview(EntriesCopy.fileName)) {
                     LinkLabel(title: "Download")
                 }
+                // On a Mac a share link would otherwise draw as a grey push button.
+                .buttonStyle(.plain)
                 Spacer()
                 Button(action: onDelete) {
                     LinkLabel(title: "Delete Data", color: OL.Colors.destructive)

@@ -27,6 +27,8 @@ struct HomeHeader: View {
     /// Width of the header. On a wide screen (iPhone Duo open) the headline runs across
     /// the free space instead of stacking in three short lines.
     @State private var width: CGFloat = 0
+    /// On a wide window (Mac, iPad) the headline is larger.
+    @Environment(\.wide) private var wide
 
     var body: some View {
         HStack(alignment: .headline) {
@@ -34,7 +36,7 @@ struct HomeHeader: View {
             VStack(alignment: .leading, spacing: 16) {
                 StreakPill(days: streak, logged: logged, words: words)
                 Text(width >= OL.Metrics.wideWidth ? headline.replacingOccurrences(of: "\n", with: " ") : headline)
-                    .font(OL.display(32))
+                    .font(OL.display(wide != nil ? 44 : 32))
                     .lineSpacing(0)
                     .foregroundStyle(OL.Colors.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -155,10 +157,26 @@ struct ProfilePicture: View {
     var photo: Data?
 
     @Environment(\.look) private var look
+    /// On a wide window the empty tile is the glass of a date with an entry, so it never
+    /// sits black on a dark background.
+    @Environment(\.wide) private var wide
 
     var body: some View {
+        if wide != nil, photo == nil {
+            Image("icon-user")
+                .resizable()
+                .frame(width: OL.Metrics.iconSize, height: OL.Metrics.iconSize)
+                .foregroundStyle(look.backdrop.ink)
+                .frame(width: 98, height: 98)
+                .background { Plated(plate: look.dateEntry, shape: RoundedRectangle(cornerRadius: 32, style: .continuous)) }
+        } else {
+            tile
+        }
+    }
+
+    private var tile: some View {
         let shape = RoundedRectangle(cornerRadius: 32, style: .continuous)
-        Group {
+        return Group {
             if let photo, let image = UIImage(data: photo) {
                 Image(uiImage: image)
                     .resizable()

@@ -12,5 +12,7 @@ struct OneLineApp: App {
                 .environment(apple)
         }
         .modelContainer(container)
+        // A Mac window opens at the size the wide layout was drawn for. Nothing on a phone.
+        .defaultSize(width: 1440, height: 900)
     }
 }

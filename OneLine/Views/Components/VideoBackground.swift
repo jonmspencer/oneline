@@ -55,6 +55,21 @@ enum Backgrounds {
     /// Videos that also come as a mix, multiplied over the drawn gradient.
     static let mixes: Set<String> = ["Dark Lines.mp4"]
 
+    /// Videos shot wide. The others are upright, made for a phone.
+    static let wide: Set<String> = ["Days Pass.mp4"]
+
+    /// The background of the first page of first launch, whatever is chosen in Settings:
+    /// this video when it is bundled, and otherwise the chosen one.
+    static var signIn: String? {
+        videos.contains { $0.lastPathComponent == "Days Pass.mp4" } ? "Days Pass.mp4" : nil
+    }
+
+    /// Videos shown at less than full strength, over black: opacity only, nothing blurred.
+    static let opacity: [String: Double] = ["Days Pass.mp4": 0.6, "Dark Lines.mp4": 0.6]
+
+    /// Where in a video its tile in Settings is taken from, when one second in shows nothing.
+    private static let posterSeconds: [String: Double] = ["Days Pass.mp4": 2]
+
     /// What a background is like to read over. Nothing uses these yet; they are here so
     /// that pages with words straight on the background can calm it down to suit.
     struct Traits: Equatable {
@@ -75,6 +90,7 @@ enum Backgrounds {
     /// moving and dark until it is tagged.
     static let traits: [String: Traits] = [
         "Dark Lines.mp4": Traits(busy: .busy, moving: true, dark: true),
+        "Days Pass.mp4": Traits(busy: .calm, moving: true, dark: true),
     ]
 
     /// The drawn gradient: soft, still and dark.
@@ -102,7 +118,7 @@ enum Backgrounds {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 600, height: 800)
-        guard let still = try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image else { return nil }
+        guard let still = try? await generator.image(at: CMTime(seconds: posterSeconds[video.lastPathComponent] ?? 1, preferredTimescale: 600)).image else { return nil }
         let image = UIImage(cgImage: still)
         posters.setObject(image, forKey: video as NSURL)
         return image

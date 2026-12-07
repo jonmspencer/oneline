@@ -84,8 +84,14 @@ struct BackButton: View {
     let action: () -> Void
 
     @Environment(\.surface) private var surface
+    @Environment(\.placeBackHidden) private var hidden
 
     var body: some View {
+        // A place on a wide window is left from the sidebar, so its back button is not drawn.
+        if !hidden { button }
+    }
+
+    private var button: some View {
         Button(action: action) {
             Image("icon-chevron-left")
                 .resizable()

@@ -47,8 +47,9 @@ struct SettingsView: View {
                         heading("Background")
                             .padding(.top, 32)
 
-                        // The same row as an entry's photos: tiles that run off the sheet's edges.
-                        ScrollView(.horizontal) {
+                        // A row that scrolls sideways when the tiles do not all fit. An end with
+                        // more beyond it fades out; no tile is cut hard at the sheet's edge.
+                        FadingRow(inset: OL.Metrics.sheetPadding) {
                             HStack(alignment: .top, spacing: 8) {
                                 ForEach(Backgrounds.videos, id: \.self) { video in
                                     PickTile(name: Backgrounds.name(of: video), isOn: current == .video(video)) {
@@ -71,9 +72,7 @@ struct SettingsView: View {
                                     }
                                 }
                             }
-                            .padding(.horizontal, OL.Metrics.sheetPadding)
                         }
-                        .scrollIndicators(.hidden)
                         .padding(.horizontal, -OL.Metrics.sheetPadding)
                     }
                 }

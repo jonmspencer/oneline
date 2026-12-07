@@ -19,6 +19,9 @@ struct DatesRow: View {
     @State private var resizes = 0
     @State private var rowWidth: CGFloat = 0
     @Environment(\.look) private var look
+    /// On a wide window the row stops at its column's edge, where earlier days fade out
+    /// rather than being cut. On a phone it runs off the screen's edge as it always has.
+    @Environment(\.wide) private var wide
 
     private var dates: [Date] {
         (0..<Self.span).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: todayStart) }
@@ -85,6 +88,13 @@ struct DatesRow: View {
             .scrollIndicators(.hidden)
             .scrollPosition(id: $scrolledTo, anchor: .leading)
             .defaultScrollAnchor(.trailing)
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [wide != nil ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 72)
+                    Color.black
+                }
+            }
             .id(resizes)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in

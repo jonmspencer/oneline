@@ -78,6 +78,7 @@ struct GalleryView: View {
     @Binding var busy: Bool
 
     @Environment(\.look) private var look
+    @Environment(\.wide) private var wide
     @AppStorage("galleryView") private var stored = Layout.mosaic.rawValue
     /// `-galleryView prints` is a screenshot hook, as are `-galleryMenu` and `-galleryOpen`.
     @State private var forced = Preferences.launchValue(after: "-galleryView").flatMap(Layout.init(rawValue:))
@@ -199,8 +200,13 @@ struct GalleryView: View {
                 }
                 .padding(.top, month.start == MonthGroups.of(shotDays).first?.start ? 12 : 24)
 
+                if wide != nil {
+                    // A wide window: as many photos to a row as fill it at a steady height.
+                    PhotoRows(photos: month.days.flatMap(\.sortedPhotos), width: width, target: 200, gap: gap) { open($0) }
+                        .padding(.top, 12)
+                }
                 VStack(alignment: .leading, spacing: gap) {
-                    ForEach(Array(Self.rows(of: month.days.flatMap(\.sortedPhotos)).enumerated()), id: \.offset) { _, row in
+                    ForEach(Array((wide != nil ? [] : Self.rows(of: month.days.flatMap(\.sortedPhotos))).enumerated()), id: \.offset) { _, row in
                         let shapes = row.map { PhotoShape.ratio(of: $0) }
                         let fill = (width - gap * CGFloat(row.count - 1)) / max(shapes.reduce(0, +), 0.01)
                         // A lone upright photo would be taller than the screen is wide: it keeps to the width.
@@ -353,6 +359,34 @@ struct PhotoLightbox: View {
 
     @State private var current: UUID?
     @Environment(\.look) private var look
+    /// With a pointer and a keyboard there is no swipe: arrows at the sides step through
+    /// the photos, as the arrow keys do, and Escape closes.
+    @Environment(\.wide) private var wide
+
+    private func step(_ by: Int) {
+        let next = index + by
+        guard photos.indices.contains(next) else { return }
+        withAnimation(OL.Motion.ease(0.25)) { current = photos[next].id }
+    }
+
+    private func arrow(_ icon: String, _ name: String, by: Int, key: KeyEquivalent) -> some View {
+        Button { step(by) } label: {
+            Image(icon)
+                .resizable()
+                .frame(width: OL.Metrics.iconSize, height: OL.Metrics.iconSize)
+                .foregroundStyle(.white)
+                .frame(width: OL.Metrics.circleButton, height: OL.Metrics.circleButton)
+                .background {
+                    Circle().fill(Color.white.opacity(0.10))
+                    Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1.4)
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(key, modifiers: [])
+        .accessibilityLabel(name)
+        .opacity(photos.indices.contains(index + by) ? 1 : 0.3)
+    }
 
     private var index: Int { photos.firstIndex { $0.id == current } ?? 0 }
     private var shown: DayPhoto? { photos.indices.contains(index) ? photos[index] : nil }
@@ -378,6 +412,7 @@ struct PhotoLightbox: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Close")
                     Spacer()
                     Text("\(index + 1) of \(photos.count)")
@@ -403,6 +438,17 @@ struct PhotoLightbox: View {
                     .scrollIndicators(.hidden)
                 }
                 .padding(.vertical, 16)
+                .padding(.horizontal, wide != nil ? OL.Metrics.circleButton + 16 : 0)
+                .overlay {
+                    if wide != nil, photos.count > 1 {
+                        HStack {
+                            arrow("icon-chevron-left", "Previous", by: -1, key: .leftArrow)
+                            Spacer()
+                            arrow("icon-chevron-right", "Next", by: 1, key: .rightArrow)
+                        }
+                        .padding(.horizontal, OL.Metrics.homePadding)
+                    }
+                }
 
                 if let day = shown?.day {
                     Button { onOpenDay(day) } label: {

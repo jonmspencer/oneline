@@ -17,6 +17,8 @@ struct PrimaryEntryCard: View {
     var onOpenPhoto: (DayPhoto) -> Void = { _ in }
 
     @Environment(\.look) private var look
+    /// On a wide window the words keep a readable measure inside the wider card.
+    @Environment(\.wide) private var wide
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -37,6 +39,7 @@ struct PrimaryEntryCard: View {
                         .tint(OL.Colors.ink)
                         .lineSpacing(6)
                         .lineLimit(photos.isEmpty ? 4 : 3)
+                        .frame(maxWidth: wide != nil ? 640 : .infinity, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Spacer(minLength: 24)
                     if let onAdd, todayText?.isEmpty == false {

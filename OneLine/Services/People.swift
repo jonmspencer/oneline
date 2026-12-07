@@ -146,6 +146,8 @@ struct PersonTile: View {
     let person: People.Person
 
     @Environment(\.look) private var look
+    /// On a wide window the tile without a picture is glass, as Home's is there.
+    @Environment(\.wide) private var wide
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 32, style: .continuous)
@@ -157,11 +159,11 @@ struct PersonTile: View {
             } else {
                 Text(person.initials)
                     .font(OL.display(32))
-                    .foregroundStyle(look.onTile)
+                    .foregroundStyle(wide != nil ? look.backdrop.ink : look.onTile)
             }
         }
         .frame(width: 98, height: 98)
-        .background { if person.picture == nil { Plated(plate: look.tile, shape: shape) } }
+        .background { if person.picture == nil { Plated(plate: wide != nil ? look.dateEntry : look.tile, shape: shape) } }
         .clipShape(shape)
     }
 }

@@ -18,6 +18,8 @@ struct RootView: View {
     /// The theme picked in Settings. Classic until one is.
     @AppStorage(Theme.key) private var themeName = ""
     private var look: Look { Theme(stored: themeName).look }
+    /// The window's width, so first launch can lay itself out for a wide window too.
+    @State private var windowWidth: CGFloat = 0
 
     var body: some View {
         Group {
@@ -32,6 +34,11 @@ struct RootView: View {
                 .transition(.opacity)
             }
         }
+        .environment(\.wide, Wide(width: windowWidth))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        #if DEBUG
+        .modifier(TestLayoutSize())
+        #endif
         .sensoryFeedback(OL.Motion.pageFeel, trigger: showsMain)
         .modifier(ToastHost())
         .environment(toasts)
@@ -42,6 +49,11 @@ struct RootView: View {
         .modifier(FolderCopyWatcher())
         .modifier(SaveWatcher())
         .task { await apple.refresh() }
+        #if targetEnvironment(macCatalyst)
+        .task { MacWindow.prepare() }
+        // Again whenever a window comes forward, so a window made later is held to the same smallest size.
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) { _ in MacWindow.prepare() }
+        #endif
         .task {
             // Screenshot hook: `-showToast "Entry Saved"` shows a toast a moment after launch.
             if let title = Preferences.launchValue(after: "-showToast") {
@@ -67,6 +79,14 @@ struct RootView: View {
 enum DataStore {
     static func makeContainer() -> ModelContainer {
         UserDefaults.standard.register(defaults: [Preferences.iCloud: true])
+        #if DEBUG
+        // Test hook: `-qaStore` keeps everything in memory and away from iCloud, so a build
+        // can be looked at with made-up entries without touching the real journal.
+        if ProcessInfo.processInfo.arguments.contains("-qaStore") {
+            let scratch = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+            if let container = try? ModelContainer(for: Day.self, DayBlock.self, DayPhoto.self, Profile.self, configurations: scratch) { return container }
+        }
+        #endif
         let iCloud = UserDefaults.standard.bool(forKey: Preferences.iCloud)
         let configuration = ModelConfiguration(cloudKitDatabase: iCloud ? .automatic : .none)
         do {

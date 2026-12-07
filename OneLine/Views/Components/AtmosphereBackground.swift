@@ -49,12 +49,17 @@ struct AtmosphereBackground: View {
                 case .still:
                     EmptyView()
                 case .video(let video):
+                    // A video shown at part strength sits on black, not on the gradient.
+                    if Backgrounds.opacity[video.lastPathComponent] != nil { Color.black }
                     VideoBackground(url: video, paused: paused)
+                        .modifier(TurnedToFit(size: geo.size, wideVideo: Backgrounds.wide.contains(video.lastPathComponent)))
+                        .opacity(Backgrounds.opacity[video.lastPathComponent] ?? 1)
                     if Backgrounds.shaded.contains(video.lastPathComponent) {
                         LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
                     }
                 case .blend(let video):
                     VideoBackground(url: video, mixed: true, paused: paused)
+                        .modifier(TurnedToFit(size: geo.size, wideVideo: Backgrounds.wide.contains(video.lastPathComponent)))
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -138,5 +143,26 @@ private struct Grain: View {
     var body: some View {
         Image(uiImage: Self.tile)
             .resizable(resizingMode: .tile)
+    }
+}
+
+/// A video filling a frame of the other shape (an upright video in a wide Mac window, a
+/// wide video on an upright phone) would show only a thin band of itself, so there it is
+/// turned on its side and fills the frame with nearly all of it. An upright video on a
+/// phone, and a wide one in a wide window, are left as they are.
+private struct TurnedToFit: ViewModifier {
+    let size: CGSize
+    /// The video was shot wide rather than upright.
+    var wideVideo = false
+
+    func body(content: Content) -> some View {
+        if (size.width > size.height) != wideVideo {
+            content
+                .frame(width: size.height, height: size.width)
+                .rotationEffect(.degrees(90))
+                .frame(width: size.width, height: size.height)
+        } else {
+            content
+        }
     }
 }

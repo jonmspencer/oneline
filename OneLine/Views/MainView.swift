@@ -16,7 +16,11 @@ struct MainView: View {
 
     /// The person's name and photo now come from their profile, set on first launch.
     @Query(sort: \Profile.updatedAt, order: .reverse) private var profiles: [Profile]
-    private var displayName: String { profiles.first?.trimmedName ?? "" }
+    /// The newest name that is not blank. A second device may add a profile of its own
+    /// before iCloud has brought the first one down; a blank newer one never hides the name.
+    private var displayName: String { profiles.lazy.map(\.trimmedName).first { !$0.isEmpty } ?? "" }
+    /// The newest picture there is, for the same reason.
+    private var displayPhoto: Data? { profiles.lazy.compactMap(\.photo).first }
     /// The profile being shown in its sheet, opened from the profile picture.
     @State private var openProfile: Profile?
     @State private var profileUp = false
@@ -37,6 +41,38 @@ struct MainView: View {
     @State private var topic: Topic?
     /// Something other than Home is showing on the background.
     private var allUp: Bool { place != .home || topic != nil }
+
+    // MARK: Wide windows (Mac, iPad)
+
+    /// The window's width. Wide enough, the sidebar replaces the nav circle (see `Wide`).
+    @State private var windowWidth: CGFloat = 0
+    private var wide: Wide? { Wide(width: windowWidth) }
+    /// The page Profile opens on, when it was opened from the sidebar's Your Data or Appearance.
+    @State private var profileStart: ProfileView.Page?
+    /// Home's third column shows once there is something to count.
+    private var showsColumn: Bool { wide?.columnWidth != nil && days.contains { !$0.isEmpty } }
+    private var homeSides: (leading: CGFloat, trailing: CGFloat) { wide?.home(column: showsColumn) ?? (0, 0) }
+    /// How wide each place may run on a wide window: the gallery takes all the room.
+    private var placeLimit: CGFloat? {
+        if topic != nil { return Wide.narrowMax }
+        switch place {
+        case .gallery: return nil
+        case .search: return Wide.narrowMax
+        default: return Wide.entryMax
+        }
+    }
+    private var placeSides: EdgeInsets? {
+        wide.map { let s = $0.place(limit: placeLimit); return EdgeInsets(top: 24, leading: s.leading, bottom: 0, trailing: s.trailing) }
+    }
+    /// The photos across Home's card are taller on a wide window, where there is the room.
+    private static let wideCardPhoto: CGFloat = 240
+    /// The photos' height when there is room for all of it.
+    private var fullCardPhoto: CGFloat { wide != nil ? Self.wideCardPhoto : FeaturedPhoto.height }
+    /// Opens an entry from a list. On a wide window that is Home on that day, where the
+    /// entry is written in place; on a phone it is the entry, over the list.
+    private func open(_ day: Day) {
+        if wide != nil { show(day) } else { openExisting(day) }
+    }
 
     private static let places = [
         FloatingItem(id: Place.home, title: "Home", icon: "icon-home"),
@@ -125,7 +161,7 @@ struct MainView: View {
 
     var body: some View {
         ZStack {
-            AtmosphereBackground(editing: isEditing)
+            AtmosphereBackground(editing: isEditing && wide == nil)
 
             GeometryReader { geo in
                 // Duo closed: the rows below the header run under the trailing safe-area strip
@@ -134,7 +170,7 @@ struct MainView: View {
                 let bleed = geo.size.width < OL.Metrics.wideWidth ? geo.safeAreaInsets.trailing : 0
                 ScrollView {
                     VStack(spacing: 24) {
-                        HomeHeader(streak: streak, logged: days.filter { !$0.isEmpty }.count, words: days.reduce(0) { $0 + SavedDayCard.wordCount($1) }, name: displayName, wroteToday: wroteToday, photo: profiles.first?.photo, onProfile: showProfile)
+                        HomeHeader(streak: streak, logged: days.filter { !$0.isEmpty }.count, words: days.reduce(0) { $0 + SavedDayCard.wordCount($1) }, name: displayName, wroteToday: wroteToday, photo: displayPhoto, onProfile: { showProfile() })
                         DatesRow(days: days, todayStart: todayStart, selected: $selectedDate, onAll: { go(.entries) })
                             // Keeps its own height; the spare height all goes to the card.
                             .fixedSize(horizontal: false, vertical: true)
@@ -185,11 +221,12 @@ struct MainView: View {
                         // Where the card sits on screen: the editor grows out of this frame.
                         // Held still while the editor is open, so the flight has one fixed origin.
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                            if editing == nil { cardFrame = frame }
+                            // On a wide window the card stays where it is under the editor, so it is followed there too.
+                            if editing == nil || wide != nil { cardFrame = frame }
                         }
                         .padding(.horizontal, OL.Metrics.homePadding)
                         .padding(.trailing, -bleed)
-                        .environment(\.cardPhotoHeight, cardPhoto)
+                        .environment(\.cardPhotoHeight, min(cardPhoto, fullCardPhoto))
                         .id(selectedDate)
                         .transition(.opacity)
 
@@ -202,7 +239,8 @@ struct MainView: View {
                     .padding(.top, 39)
                     // The card fills whatever height is left and stops as far from the bottom
                     // edge of the screen as it sits from the sides.
-                    .padding(.bottom, Self.navClearance - geo.safeAreaInsets.bottom)
+                    // A wide window has no nav circle to clear.
+                    .padding(.bottom, (wide == nil ? Self.navClearance : OL.Metrics.homePadding) - geo.safeAreaInsets.bottom)
                     // When Home is taller than the screen, the card's photos give up the
                     // difference, so the card's foot always stays clear of the nav.
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -211,12 +249,18 @@ struct MainView: View {
                     .frame(minHeight: geo.size.height)
                 }
                 .scrollIndicators(.hidden)
-                .opacity(sheetUp || allUp ? 0 : 1)
-                .scaleEffect(sheetUp ? 0.98 : 1)
+                // No bar sits over Home, so nothing dims its top edge under the Mac window's title bar.
+                .scrollEdgeEffectHidden(true, for: .top)
+                // On a wide window the entry is written in place, so Home stays as it is.
+                .opacity((sheetUp && wide == nil) || allUp ? 0 : 1)
+                .scaleEffect(sheetUp && wide == nil ? 0.98 : 1)
                 .allowsHitTesting(!isEditing && !allUp)
             }
             // Main has nothing to type in; the editor's keyboard must not resize it.
             .ignoresSafeArea(.keyboard)
+            // Wide: clear of the sidebar, and of the third column or the window's edge.
+            .padding(.leading, homeSides.leading)
+            .padding(.trailing, homeSides.trailing)
 
             if allUp, let dim = allEntriesDim {
                 // The background at a lower opacity, over the app's black.
@@ -226,18 +270,71 @@ struct MainView: View {
                     .transition(.opacity)
             }
 
+            if let wide {
+                // The sidebar sits under the places and anything that opens over them, so an
+                // open photo or a panel covers it. Their pages leave its strip of the window clear.
+                Sidebar(
+                    items: Self.places,
+                    selection: Binding(get: { place }, set: { go($0) }),
+                    selected: topic == nil,
+                    wide: wide,
+                    days: days,
+                    name: displayName,
+                    photo: displayPhoto,
+                    onTopic: { next in withAnimation(OL.Motion.ease(0.3)) { topic = next } },
+                    onAll: { go(.search) },
+                    onSetting: { setting in
+                        switch setting {
+                        case .data: showProfile(on: .data)
+                        case .appearance: showProfile(on: .settings)
+                        case .account: showProfile()
+                        }
+                    }
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // It starts under the Mac window's three buttons (the title bar), and runs to the foot.
+                .ignoresSafeArea(.container, edges: .bottom)
+                .allowsHitTesting(!isEditing)
+
+                if showsColumn, !allUp, let column = wide.columnWidth {
+                    ScrollView {
+                        HomeSideColumn(
+                            days: days, today: todayStart, width: column,
+                            onOpen: show,
+                            onPhoto: { photo, day in showPhoto(photo, in: day) },
+                            onPlace: { target in
+                                switch target {
+                                case .entries: go(.entries)
+                                case .gallery: go(.gallery)
+                                case .stats: go(.stats)
+                                }
+                            }
+                        )
+                        .padding(.top, 39)
+                        .padding(.bottom, OL.Metrics.homePadding)
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollEdgeEffectHidden(true, for: .top)
+                    .frame(width: column)
+                    .padding(.leading, wide.columnX)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(!isEditing)
+                    .transition(.opacity)
+                }
+            }
+
             if place != .home {
                 Group {
                     switch place {
                     case .entries:
                         AllEntriesView(days: days, onBack: { go(.home) }) { day in
                             // The entry opens over the list, and closing it comes back here.
-                            openExisting(day)
+                            open(day)
                         }
                     case .gallery:
                         GalleryView(days: days, onBack: { go(.home) }, onOpenDay: show, busy: $galleryBusy)
                     case .search:
-                        SearchView(days: days, onBack: { go(.home) }) { openExisting($0) }
+                        SearchView(days: days, onBack: { go(.home) }) { open($0) }
                     case .stats:
                         StatsView(days: days, onBack: { go(.home) })
                     case .home:
@@ -245,6 +342,9 @@ struct MainView: View {
                     }
                 }
                 .id(place)
+                .environment(\.placeSides, placeSides)
+                // The sidebar is how you leave a place on a wide window.
+                .environment(\.placeBackHidden, wide != nil)
                 // A person's or a tag's page covers the place it was opened from, which keeps its state.
                 .opacity(topic == nil ? 1 : 0)
                 .allowsHitTesting(topic == nil)
@@ -252,14 +352,15 @@ struct MainView: View {
             }
 
             if let topic {
-                TopicView(topic: topic, days: days, onBack: { withAnimation(OL.Motion.ease(0.3)) { self.topic = nil } }) { openExisting($0) }
+                TopicView(topic: topic, days: days, onBack: { withAnimation(OL.Motion.ease(0.3)) { self.topic = nil } }) { open($0) }
                     .id(topic.id)
+                    .environment(\.placeSides, placeSides)
                     .transition(.opacity)
             }
 
             // The nav floats at the foot of every place, and steps aside for an entry,
             // the profile, or an open photo.
-            if !isEditing, openProfile == nil, viewing == nil, !galleryBusy {
+            if wide == nil, !isEditing, openProfile == nil, viewing == nil, !galleryBusy {
                 FloatingMenu(
                     items: Self.places,
                     selection: Binding(get: { place }, set: { go($0) }),
@@ -279,7 +380,7 @@ struct MainView: View {
                     // and sitting on its top edge (see `CardZoom`). Open, it is itself.
                     let space = geo.frame(in: .global)
                     let fromCard = cardFrame.width > 0
-                    EditorView(
+                    let editor = EditorView(
                         day: day,
                         mode: editorMode,
                         name: displayName,
@@ -291,14 +392,30 @@ struct MainView: View {
                         onPhotos: { items in addPhotos(items, to: day) },
                         onOpenPhoto: { showPhoto($0, in: day) }
                     )
-                    .padding(.horizontal, margin)
-                    // The editor takes touches once it has landed, and none on its way out.
-                    .allowsHitTesting(sheetSettled)
-                    .modifier(CardZoom(
-                        progress: sheetUp ? 1 : 0,
-                        scale: fromCard ? cardFrame.width / max(geo.size.width - 2 * margin, 1) : 0.9,
-                        offset: fromCard ? CGSize(width: cardFrame.midX - space.midX, height: cardFrame.minY - space.minY) : .zero
-                    ))
+                    if wide != nil, fromCard {
+                        // Wide: the entry opens as a card the full height of the window, as the sheet
+                        // is on the phone, in the entry's own column. It grows out of Home's card
+                        // and shrinks back into it.
+                        let top: CGFloat = 16
+                        let foot = cardFrame.maxY - space.minY
+                        let height = sheetUp ? max(foot - top, cardFrame.height) : cardFrame.height
+                        editor
+                            .frame(width: cardFrame.width, height: height)
+                            .clipShape(RoundedRectangle(cornerRadius: OL.Metrics.surfaceRadius, style: .continuous))
+                            .position(x: cardFrame.midX - space.minX, y: foot - height / 2)
+                            .opacity(sheetUp ? 1 : 0)
+                            .allowsHitTesting(sheetSettled)
+                    } else {
+                        editor
+                        .padding(.horizontal, margin)
+                        // The editor takes touches once it has landed, and none on its way out.
+                        .allowsHitTesting(sheetSettled)
+                        .modifier(CardZoom(
+                            progress: sheetUp ? 1 : 0,
+                            scale: fromCard ? cardFrame.width / max(geo.size.width - 2 * margin, 1) : 0.9,
+                            offset: fromCard ? CGSize(width: cardFrame.midX - space.midX, height: cardFrame.minY - space.minY) : .zero
+                        ))
+                    }
                 }
                 .transition(.identity)
                 .zIndex(1)
@@ -312,7 +429,26 @@ struct MainView: View {
             }
 
             // Bottom drawers rise from the foot of the screen and leave the same way.
-            if let profile = openProfile {
+            if let profile = openProfile, wide != nil {
+                // Wide: Profile, Your Data and Appearance are a panel in the middle of the window.
+                Color.black.opacity(profileUp ? 0.5 : 0)
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: hideProfile)
+                    .zIndex(2)
+                ProfileView(profile: profile, start: profileStart, onDone: hideProfile)
+                    // As large as 480 by 640, and smaller when the window is: it scrolls inside.
+                    .frame(maxWidth: 480, maxHeight: 640)
+                    .clipShape(RoundedRectangle(cornerRadius: OL.Metrics.surfaceRadius, style: .continuous))
+                    .padding(24)
+                    .opacity(profileUp ? 1 : 0)
+                    .scaleEffect(profileUp ? 1 : 0.97)
+                    .allowsHitTesting(profileUp)
+                    .transition(.identity)
+                    .zIndex(2)
+                    .onAppear {
+                        withAnimation(OL.Motion.drawerIn) { profileUp = true }
+                    }
+            } else if let profile = openProfile {
                 ProfileView(profile: profile, onDone: hideProfile)
                     .drawerRise(profileUp)
                     // Only a drawer that is up takes touches, never one on its way out.
@@ -336,6 +472,8 @@ struct MainView: View {
                     }
             }
         }
+        .environment(\.wide, wide)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .task { applyLaunchArguments() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshToday() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { refreshToday() } }
@@ -354,14 +492,20 @@ struct MainView: View {
         .animation(.easeOut(duration: 0.2), value: isEditing || openProfile != nil || viewing != nil || galleryBusy)
         .sensoryFeedback(OL.Haptics.level1, trigger: selectedDate)
         // Another day's card is measured afresh, from full height.
-        .onChange(of: selectedDate) { cardPhoto = FeaturedPhoto.height }
+        .onChange(of: selectedDate) { cardPhoto = fullCardPhoto }
+        // Crossing between the phone's layout and the wide one starts the photos afresh.
+        .onChange(of: wide != nil) { cardPhoto = fullCardPhoto }
     }
 
     /// Home's height with the card's photos at full height, against the room there is:
     /// the photos shrink by what is over, down to a floor.
     private func fitCard(_ measured: CGFloat, into room: CGFloat) {
-        let full = measured + (FeaturedPhoto.height - cardPhoto)
-        let next = min(max(FeaturedPhoto.height - max(full - room, 0), Self.smallestCardPhoto), FeaturedPhoto.height)
+        // A wide window starts from its own, taller photo height, and gives it up the same way
+        // when the window is short.
+        let whole = fullCardPhoto
+        let shown = min(cardPhoto, whole)
+        let full = measured + (whole - shown)
+        let next = min(max(whole - max(full - room, 0), Self.smallestCardPhoto), whole)
         if abs(next - cardPhoto) > 0.5 { cardPhoto = next }
     }
 
@@ -379,7 +523,8 @@ struct MainView: View {
 
     // MARK: - Profile
 
-    private func showProfile() {
+    private func showProfile(on page: ProfileView.Page? = nil) {
+        profileStart = page
         profileUp = false
         openProfile = Profile.current(in: context)
     }

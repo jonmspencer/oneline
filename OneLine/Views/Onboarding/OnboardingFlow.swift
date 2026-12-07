@@ -15,14 +15,17 @@ struct OnboardingFlow: View {
     @State private var step = Step(rawValue: Preferences.launchValue(after: "-onboardingStep") ?? "") ?? .signIn
     @State private var name = ""
     @State private var photo: Data?
+    @Environment(\.wide) private var wide
 
     var body: some View {
         ZStack {
-            AtmosphereBackground()
+            // The first page has a background of its own; the steps after it show the chosen one.
+            AtmosphereBackground(showing: step == .signIn ? Backgrounds.signIn : nil)
 
             switch step {
             case .signIn:
-                SignInView(onApple: signedIn, onSkip: { go(to: .name) })
+                // Someone coming back after signing out has done the other steps already.
+                SignInView(onApple: signedIn, onSkip: { if returning { onFinish() } else { go(to: .name) } })
                     .transition(.opacity)
             case .name:
                 SheetScaffold(title: "Glad you’re here") {
@@ -40,7 +43,8 @@ struct OnboardingFlow: View {
                         go(to: .data)
                     }
                 }
-                .transition(.move(edge: .bottom))
+                .modifier(WidePanel(on: wide != nil))
+                .transition(wide != nil ? .opacity : .move(edge: .bottom))
             case .data:
                 SheetScaffold(title: "Where your entries are kept") {
                     EmptyView()
@@ -55,7 +59,8 @@ struct OnboardingFlow: View {
                     Spacer(minLength: 24)
                     CapsuleButton(title: "Continue", action: onFinish)
                 }
-                .transition(.move(edge: .bottom))
+                .modifier(WidePanel(on: wide != nil))
+                .transition(wide != nil ? .opacity : .move(edge: .bottom))
             }
         }
         .sensoryFeedback(OL.Motion.pageFeel, trigger: step)
@@ -78,7 +83,13 @@ struct OnboardingFlow: View {
             profile.updatedAt = .now
         }
         AppleDiagnostics.record("signedIn", ["from": "first launch", "aProfileHasName": Self.aProfileHasName(in: context)])
-        go(to: .data)
+        if returning { onFinish() } else { go(to: .data) }
+    }
+
+    /// This journal has been set up before: it has a named profile or an entry. Looks
+    /// without creating anything.
+    private var returning: Bool {
+        Self.aProfileHasName(in: context) || ((try? context.fetchCount(FetchDescriptor<Day>())) ?? 0) > 0
     }
 
     /// For the debug record only: looks without creating a profile.
@@ -88,9 +99,30 @@ struct OnboardingFlow: View {
 
     private func saveProfile() {
         let profile = Profile.current(in: context)
-        profile.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        profile.photo = photo
+        // On a second device the profile may already have come from iCloud. Only what was
+        // given here is written, so skipping the name or the photo never wipes one kept there.
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty || profile.trimmedName.isEmpty { profile.name = typed }
+        if let photo { profile.photo = photo }
         profile.updatedAt = .now
+    }
+}
+
+/// On a wide window a first-launch sheet is a panel in the middle of it, the size the
+/// Profile panel is there, rather than a sheet stretched from edge to edge.
+private struct WidePanel: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content
+                // As large as 480 by 640, and smaller when the window is.
+                .frame(maxWidth: 480, maxHeight: 640)
+                .clipShape(RoundedRectangle(cornerRadius: OL.Metrics.surfaceRadius, style: .continuous))
+                .padding(24)
+        } else {
+            content
+        }
     }
 }
 
@@ -98,32 +130,41 @@ struct OnboardingFlow: View {
 struct SignInView: View {
     let onApple: (ASAuthorization) -> Void
     let onSkip: () -> Void
+    /// On a wide window everything sits in one narrow column in the middle, centred.
+    @Environment(\.wide) private var wide
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: wide != nil ? .center : .leading, spacing: 0) {
+            VStack(alignment: wide != nil ? .center : .leading, spacing: 16) {
                 Text("Today never\nhappens again.")
                     .font(OL.display(32))
                     .lineSpacing(0)
                 Text("So much of our lives are lost because so much is forgotten. Write just one line about today to hang on to it.")
                     .font(OL.display(20))
                     .lineSpacing(6)
-                    .frame(maxWidth: 300, alignment: .leading)
+                    .frame(maxWidth: 300, alignment: wide != nil ? .center : .leading)
             }
+            .multilineTextAlignment(wide != nil ? .center : .leading)
             .foregroundStyle(OL.Colors.ink)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 39)
+            .padding(.top, wide != nil ? 0 : 39)
 
-            Spacer(minLength: 24)
+            if wide != nil {
+                Color.clear.frame(height: 40)
+            } else {
+                Spacer(minLength: 24)
+            }
 
             VStack(spacing: 8) {
                 AppleButton(onSignIn: onApple)
                 CapsuleButton(title: "Skip for now", action: onSkip)
             }
-            .padding(.bottom, 40)
+            .padding(.bottom, wide != nil ? 0 : 40)
         }
         .padding(.horizontal, OL.Metrics.homePadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Wide: the buttons are the column's width, not the window's.
+        .frame(maxWidth: wide != nil ? 300 + 2 * OL.Metrics.homePadding : .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide != nil ? .center : .topLeading)
         .ignoresSafeArea(.container, edges: .bottom)
     }
 }
@@ -211,10 +252,10 @@ struct DataRows: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ToggleRow(title: "On this iPhone", compact: compact, locked: true, isOn: .constant(true))
+            ToggleRow(title: "On this \(OL.deviceName)", compact: compact, locked: true, isOn: .constant(true))
             ToggleRow(title: "In your iCloud", detail: photoUsage, compact: compact, isOn: $iCloud)
             // On is all it takes: `FolderCopyWatcher` writes the file and keeps it current.
-            ToggleRow(title: "As a file you can open", detail: "A folder in Files, always up to date.", compact: compact, isOn: $folder)
+            ToggleRow(title: "As a file you can open", detail: "A folder in \(OL.filesName), always up to date.", compact: compact, isOn: $folder)
         }
     }
 }

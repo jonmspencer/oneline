@@ -185,6 +185,8 @@ struct SearchView: View {
                     Menu {
                         ForEach(everyone) { one in Button(one.name) { person = one.name } }
                     } label: { Chip(title: "People") }
+                    // Keeps the chip as its label on a Mac, where a menu would otherwise draw its own button.
+                    .buttonStyle(.plain)
                 }
                 if let tag {
                     Button { self.tag = nil } label: { Chip(title: "#" + tag, on: true) }
@@ -193,6 +195,8 @@ struct SearchView: View {
                     Menu {
                         ForEach(tags) { one in Button("#" + one.name) { tag = one.name } }
                     } label: { Chip(title: "Tags") }
+                    // Keeps the chip as its label on a Mac, where a menu would otherwise draw its own button.
+                    .buttonStyle(.plain)
                 }
                 Button { withPhotos.toggle() } label: { Chip(title: "Photos", on: withPhotos) }
                     .buttonStyle(.plain)
@@ -207,6 +211,8 @@ struct SearchView: View {
                     Menu {
                         ForEach(Span.allCases, id: \.self) { one in Button(one.rawValue) { span = one } }
                     } label: { Chip(title: "Dates") }
+                    // Keeps the chip as its label on a Mac, where a menu would otherwise draw its own button.
+                    .buttonStyle(.plain)
                 }
         }
         .padding(.top, 4)

@@ -158,7 +158,7 @@ struct StatsView: View {
 // MARK: - Pieces
 
 /// A pane on the background, in the fill of a date with an entry.
-private struct StatCard<Content: View>: View {
+struct StatCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     @Environment(\.look) private var look
@@ -172,7 +172,7 @@ private struct StatCard<Content: View>: View {
 }
 
 /// A number in the display voice over its 14pt name.
-private struct BigNumber: View {
+struct BigNumber: View {
     let value: String
     let name: String
     var size: CGFloat = 32
@@ -393,7 +393,7 @@ private struct MonthBars: View {
 
 /// Photos against writing, as one bar. Writing is always a sliver, so it never drops
 /// below a dot.
-private struct DataBar: View {
+struct DataBar: View {
     let photos: Int
     let entries: Int
 

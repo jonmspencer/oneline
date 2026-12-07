@@ -239,20 +239,23 @@ struct EntryRow: View {
     /// The line to show. Empty shows the day's first.
     var line = ""
     var match = ""
+    /// In a narrow column: the date sits level with the first line, and the line runs on
+    /// for as long as it needs, never cut short.
+    var top = false
     let onOpen: () -> Void
 
     @Environment(\.look) private var look
 
     var body: some View {
         Button(action: onOpen) {
-            HStack(spacing: 16) {
+            HStack(alignment: top ? .top : .center, spacing: 16) {
                 DateCircle(date: day.date, isSelected: false, isToday: false, hasLine: true, photo: day.featuredPhoto)
                 VStack(alignment: .leading, spacing: 4) {
                     let shown = line.isEmpty ? Mentions.line(of: day) : line
                     if !shown.isEmpty {
                         Text(Mentions.marked(shown, match: match, ink: look.backdrop.ink))
                             .font(OL.display(20))
-                            .lineLimit(match.isEmpty ? 2 : 3)
+                            .lineLimit(top ? nil : (match.isEmpty ? 2 : 3))
                             .multilineTextAlignment(.leading)
                     }
                     Text(SavedDayCard.summary(day))
@@ -307,6 +310,7 @@ struct PlacePage<Top: View, Title: View, Content: View>: View {
     @State private var topInset: CGFloat = 0
     @State private var bottomInset: CGFloat = 0
     @State private var own = ScrollPosition()
+    @Environment(\.placeSides) private var sides
 
     /// How far up from the screen's safe foot the page fades, under the buttons there.
     private static var foot: CGFloat { 130 }
@@ -353,10 +357,14 @@ struct PlacePage<Top: View, Title: View, Content: View>: View {
                     .allowsHitTesting(false)
             }
             .padding(.horizontal, OL.Metrics.homePadding)
-            .padding(.top, 8)
+            // A wide window gives the header more room under its title bar.
+            .padding(.top, 8 + (sides?.top ?? 0))
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
         }
+        // On a wide window: right of the sidebar, centred, and no wider than the place allows.
+        .padding(.leading, sides?.leading ?? 0)
+        .padding(.trailing, sides?.trailing ?? 0)
         .foregroundStyle(OL.Colors.ink)
         .onGeometryChange(for: [CGFloat].self) { [$0.safeAreaInsets.top, $0.safeAreaInsets.bottom] } action: { insets in
             topInset = insets[0]

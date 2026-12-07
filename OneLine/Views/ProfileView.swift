@@ -5,6 +5,9 @@ import SwiftUI
 /// Opened from the profile picture on Main: photo, name, email, the Apple sign-in, and
 /// two rows that open Your Data and Settings as drawers of their own.
 struct ProfileView: View {
+    /// A page Profile can open straight onto, from the sidebar on a wide window.
+    enum Page { case data, settings }
+
     /// The pages that rise over Profile.
     private enum Drawer {
         case data, settings
@@ -26,7 +29,10 @@ struct ProfileView: View {
     @AppStorage(Preferences.folder) private var folder = false
 
     @Bindable var profile: Profile
+    /// Given, Profile opens on that page, and leaving the page closes Profile with it.
+    var start: Page?
     let onDone: () -> Void
+    @Environment(\.wide) private var wide
 
     @Environment(\.look) private var look
     @State private var confirmingDelete = ProcessInfo.processInfo.arguments.contains("-confirmDelete")
@@ -78,6 +84,8 @@ struct ProfileView: View {
                     case .settings: SettingsView(onBack: hideDrawer, onDone: hideDrawer)
                     }
                 }
+                // Opened straight onto this page, there is no Profile to go back to.
+                .environment(\.placeBackHidden, start != nil)
                 // One drawer per page, so a page opened while another is leaving rises afresh.
                 .id(drawer)
                 .drawerRise(drawerUp)
@@ -98,6 +106,12 @@ struct ProfileView: View {
             }
         }
         .sensoryFeedback(OL.Motion.pageFeel, trigger: drawerUp)
+        .onAppear {
+            if let start, drawer == nil {
+                drawer = start == .data ? .data : .settings
+                drawerUp = true
+            }
+        }
         .animation(.easeOut(duration: 0.2), value: confirmingDelete)
         .onChange(of: profile.name) { profile.updatedAt = .now }
         .onChange(of: profile.photo) { profile.updatedAt = .now }
@@ -121,11 +135,14 @@ struct ProfileView: View {
 
             // The two pages Profile opens, together under one title, resting on the
             // Apple sign-in at the foot of the page.
-            Text("Settings")
-                .font(OL.text(14))
-                .foregroundStyle(OL.Colors.ink)
-            row("Your Data", opens: .data)
-            row("Appearance", opens: .settings)
+            // On a wide window both pages are in the sidebar, so they are not repeated here.
+            if wide == nil {
+                Text("Settings")
+                    .font(OL.text(14))
+                    .foregroundStyle(OL.Colors.ink)
+                row("Your Data", opens: .data)
+                row("Appearance", opens: .settings)
+            }
 
             // The Apple sign-in is the last thing on the page.
             if apple.isSignedIn {
@@ -137,6 +154,10 @@ struct ProfileView: View {
                     PillButton(title: "Sign Out", icon: "icon-log-out") {
                         apple.signOut()
                         toasts.show("Signed Out", feel: .light)
+                        // Signing out leaves the journal for the sign-in page. Nothing is
+                        // deleted: the entries are there again after signing in or skipping.
+                        onDone()
+                        withAnimation(.easeOut(duration: 0.3)) { onboarded = false }
                     }
                 }
                 .padding(.top, 16)
@@ -170,6 +191,8 @@ struct ProfileView: View {
     }
 
     private func hideDrawer() {
+        // Opened straight onto a page: leaving the page leaves Profile.
+        if start != nil { onDone(); return }
         withAnimation(OL.Motion.drawerOut) { drawerUp = false }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(OL.Motion.drawerOutSeconds))
@@ -215,7 +238,7 @@ struct ProfileView: View {
 /// removed by a tap: the red button has to be held. The words default to deleting all data.
 struct DeleteDrawer: View {
     var title = "Delete all data forever?"
-    var detail = "Gone from this iPhone and iCloud. This can’t be undone."
+    var detail = "Gone from this \(OL.deviceName) and iCloud. This can’t be undone."
     var hold = "Hold to Delete"
     let onDelete: () -> Void
     let onCancel: () -> Void
