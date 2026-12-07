@@ -5,7 +5,7 @@ import SwiftUI
 /// The looks the app can wear, picked in Settings. Classic is the app as designed, and
 /// what everyone starts with. The others restyle the same screens: nothing moves.
 enum Theme: String, CaseIterable, Identifiable {
-    case classic, glass, paper, night, timeOfDay
+    case classic, glass
 
     /// Where the choice is kept. Empty, or a name no longer known, is Classic.
     static let key = "theme"
@@ -17,10 +17,7 @@ enum Theme: String, CaseIterable, Identifiable {
     var name: String {
         switch self {
         case .classic: "Classic"
-        case .glass: "iOS Glass"
-        case .paper: "Paper"
-        case .night: "Night"
-        case .timeOfDay: "Time of Day"
+        case .glass: "Dark Glass"
         }
     }
 
@@ -28,27 +25,18 @@ enum Theme: String, CaseIterable, Identifiable {
     enum Ground: Equatable {
         /// The background picked in Settings: a video, the gradient, or the mix.
         case chosen
-        case flat(Color)
-        /// A sky that follows the hour.
-        case sky
     }
 
     var ground: Ground {
         switch self {
         case .classic, .glass: .chosen
-        case .paper: .flat(Color(hex: 0xF2EEE5))
-        case .night: .flat(.black)
-        case .timeOfDay: .sky
         }
     }
 
-    /// Time of Day changes only what is behind: everything on it is Classic.
     var look: Look {
         switch self {
-        case .classic, .timeOfDay: .classic
+        case .classic: .classic
         case .glass: .glass
-        case .paper: .paper
-        case .night: .night
         }
     }
 }
@@ -216,57 +204,6 @@ extension Look {
         look.dateEmpty = quietPane
         look.onDateEmpty = white.opacity(0.7)
         look.badge = Plate(tint: .black.opacity(0.35), blur: 24)
-        return look
-    }()
-
-    /// Ink on paper: a warm page, white cards with a hair of an edge, no colour.
-    static let paper: Look = {
-        let ink = Color(hex: 0x151515)
-        let page = Plate(tint: .white, edge: .black.opacity(0.10))
-        var look = Look()
-        look.backdrop = Surface(
-            isDark: false, ink: ink, hairline: .black.opacity(0.14),
-            solid: Plate(edge: .black.opacity(0.22)), onSolid: ink, ghost: Plate(edge: .black.opacity(0.22))
-        )
-        look.card = Surface(plate: page, ink: ink, solid: Plate(tint: ink))
-        look.sheet = Surface(plate: page, ink: ink, solid: Plate(tint: ink), accent: .flat(ink), switchOn: ink, onKnob: ink)
-        look.streak = Plate(edge: .black.opacity(0.22))
-        look.tile = Plate(tint: ink)
-        look.linkChevron = true
-        look.dateSelected = Plate(tint: ink)
-        look.onDateSelected = .white
-        look.dateEntry = Plate(edge: .black.opacity(0.35), edgeWidth: 1.4)
-        look.dateEmpty = Plate()
-        look.onDateEmpty = .black.opacity(0.6)
-        look.badge = Plate(tint: ink)
-        look.toast = Plate(tint: .white, edge: .black.opacity(0.10))
-        return look
-    }()
-
-    /// White on black, with outlines where Classic has fills.
-    static let night: Look = {
-        let white = Color.white
-        let dark = Surface(
-            plate: Plate(tint: .black, edge: white.opacity(0.18)),
-            isDark: true, ink: white, hairline: white.opacity(0.16),
-            placeholder: white.opacity(0.6), faint: white.opacity(0.35), dash: white.opacity(0.5),
-            solid: Plate(tint: white), onSolid: .black, ghost: Plate(edge: white.opacity(0.3)),
-            accent: .flat(white), onAccent: .black,
-            switchOn: white, switchOff: white.opacity(0.3), knob: .black, onKnob: white,
-            destructive: Color(hex: 0xFF6B6B)
-        )
-        var look = Look()
-        look.backdrop = dark
-        look.backdrop.solid = Plate(edge: white.opacity(0.3))
-        look.backdrop.onSolid = white
-        look.card = dark
-        look.sheet = dark
-        look.streak = Plate(edge: white.opacity(0.24))
-        look.linkChevron = true
-        look.tile = Plate(tint: .black, edge: white.opacity(0.24))
-        look.dateEntry = Plate(edge: white.opacity(0.3), edgeWidth: 1.4)
-        look.dateEmpty = Plate()
-        look.onDateEmpty = white.opacity(0.6)
         return look
     }()
 }

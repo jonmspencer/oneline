@@ -352,13 +352,15 @@ struct PhotoLightbox: View {
     let onOpenDay: (Day) -> Void
 
     @State private var current: UUID?
+    @Environment(\.look) private var look
 
     private var index: Int { photos.firstIndex { $0.id == current } ?? 0 }
     private var shown: DayPhoto? { photos.indices.contains(index) ? photos[index] : nil }
 
     var body: some View {
         ZStack {
-            Glass(tint: Color.black.opacity(0.45), blur: 60, shape: Rectangle())
+            // Darker over a light theme, so the white on it reads as well as it does over a dark one.
+            Glass(tint: Color.black.opacity(look.backdrop.isDark ? 0.45 : 0.72), blur: 60, shape: Rectangle())
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {

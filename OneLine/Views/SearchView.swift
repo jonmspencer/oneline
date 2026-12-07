@@ -177,7 +177,8 @@ struct SearchView: View {
                 // A filter that is on names what it is set to; a tap takes it off again.
                 if let person {
                     Button { self.person = nil } label: {
-                        Chip(title: person, on: true) { PersonFace(person: people.person(person)) }
+                        // On the filled chip, the face takes the chip's own two colours, turned round.
+                        Chip(title: person, on: true) { PersonFace(person: people.person(person), fill: look.onDateSelected, ink: look.dateSelected.tint) }
                     }
                     .buttonStyle(.plain)
                 } else if !everyone.isEmpty {
@@ -238,8 +239,7 @@ struct TopicView: View {
                 if topic.kind == .person {
                     let who = people.person(topic.name)
                     HStack(spacing: 16) {
-                        PersonFace(person: who, size: 98, fill: look.tile.tint, ink: look.onTile)
-                            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+                        PersonTile(person: who)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(who.name).font(OL.display(32))
                             Text(count).font(OL.text(14))

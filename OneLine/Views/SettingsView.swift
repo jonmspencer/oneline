@@ -171,11 +171,7 @@ private struct ThemePreview: View {
     var body: some View {
         let look = theme.look
         ZStack(alignment: .topLeading) {
-            switch theme.ground {
-            case .chosen: BackgroundPreview(look: background)
-            case .flat(let color): color
-            case .sky: Sky()
-            }
+            BackgroundPreview(look: background)
 
             // The headline.
             line(look.backdrop.ink, width: 44, height: 5).offset(x: 10, y: 20)

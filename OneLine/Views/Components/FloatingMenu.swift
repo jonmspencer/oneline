@@ -5,12 +5,10 @@ extension Look {
     /// its fill, and the colour of what is on it.
     var floating: Plate {
         if self == .glass { return Plate(system: .regular) }
-        if self == .paper { return Plate(tint: .white, edge: .black.opacity(0.14)) }
-        if self == .night { return Plate(tint: .black, edge: .white.opacity(0.24)) }
         return Plate(tint: Color(hex: 0x1E1E22).opacity(0.6), blur: 30, edge: .white.opacity(0.14))
     }
 
-    var onFloating: Color { self == .paper ? backdrop.ink : .white }
+    var onFloating: Color { .white }
 }
 
 /// One choice in a floating menu.

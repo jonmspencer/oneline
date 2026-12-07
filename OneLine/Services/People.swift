@@ -114,9 +114,12 @@ final class People {
 struct PersonFace: View {
     let person: People.Person
     var size: CGFloat = 24
-    /// The circle behind the initials, and the initials on it.
-    var fill: Color = .black
-    var ink: Color = .white
+    /// The circle behind the initials, and the initials on it. Left out, they follow the
+    /// surface: its ink for the circle, and the opposite for the letters.
+    var fill: Color?
+    var ink: Color?
+
+    @Environment(\.surface) private var surface
 
     var body: some View {
         Group {
@@ -127,12 +130,38 @@ struct PersonFace: View {
             } else {
                 Text(person.initials)
                     .font(size > 40 ? OL.display(size / 3) : OL.text(10))
-                    .foregroundStyle(ink)
+                    .foregroundStyle(ink ?? (surface.isDark ? Color.black : Color.white))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(fill)
+                    .background(fill ?? surface.ink)
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
+    }
+}
+
+/// A person's picture, or their initials, as the profile picture's tile is drawn: 98pt,
+/// corners of 32, in the theme's tile.
+struct PersonTile: View {
+    let person: People.Person
+
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 32, style: .continuous)
+        Group {
+            if let data = person.picture, let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Text(person.initials)
+                    .font(OL.display(32))
+                    .foregroundStyle(look.onTile)
+            }
+        }
+        .frame(width: 98, height: 98)
+        .background { if person.picture == nil { Plated(plate: look.tile, shape: shape) } }
+        .clipShape(shape)
     }
 }
