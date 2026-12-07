@@ -7,6 +7,8 @@
 		<string>PPNikkeiJournal-Light.otf</string>
 		<string>PPNikkeiJournal-Regular.otf</string>
 	</array>
+	<key>NSContactsUsageDescription</key>
+	<string>To suggest people when you type @ in an entry.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

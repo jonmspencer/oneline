@@ -31,9 +31,10 @@ struct PrimaryEntryCard: View {
                     .padding(.bottom, 20)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(todayText?.isEmpty == false ? todayText! : placeholder)
+                    Text(todayText?.isEmpty == false ? Mentions.marked(todayText!, links: true) : AttributedString(placeholder))
                         .font(OL.display(20))
                         .foregroundStyle(OL.Colors.ink)
+                        .tint(OL.Colors.ink)
                         .lineSpacing(6)
                         .lineLimit(photos.isEmpty ? 4 : 3)
                         .frame(maxWidth: .infinity, alignment: .leading)

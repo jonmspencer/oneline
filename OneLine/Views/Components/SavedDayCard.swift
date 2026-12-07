@@ -27,6 +27,7 @@ struct SavedDayCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 if day.hasWriting {
                     preview
+                        .tint(OL.Colors.ink)
                         .font(OL.display(20))
                         .lineSpacing(6)
                         .lineLimit(photos.isEmpty ? 5 : 3)
@@ -74,9 +75,9 @@ struct SavedDayCard: View {
     private var preview: Text {
         let line = day.trimmedText.isEmpty ? (day.sortedBlocks.first?.trimmedText ?? "") : day.trimmedText
         // With the pills, the card is today's card for another day: the line alone.
-        if onAdd != nil { return Text(line) }
+        if onAdd != nil { return Text(Mentions.marked(line, links: true)) }
         let (shown, _) = Self.truncate(line, to: Self.previewLimit)
-        return Text(shown) + Text(" Read more").foregroundStyle(look.card.placeholder)
+        return Text(Mentions.marked(shown, links: true)) + Text(" Read more").foregroundStyle(look.card.placeholder)
     }
 
     private static func truncate(_ s: String, to limit: Int) -> (String, Bool) {

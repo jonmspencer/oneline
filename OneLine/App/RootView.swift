@@ -13,6 +13,8 @@ struct RootView: View {
     /// Only used with the `-onboardingStep` screenshot hook, so finishing still lands on Main.
     @State private var finishedThisLaunch = false
     @State private var toasts = ToastCenter()
+    /// The people named in entries, and the contacts behind them.
+    @State private var people = People()
     /// The theme picked in Settings. Classic until one is.
     @AppStorage(Theme.key) private var themeName = ""
     private var look: Look { Theme(stored: themeName).look }
@@ -33,6 +35,7 @@ struct RootView: View {
         .sensoryFeedback(OL.Motion.pageFeel, trigger: showsMain)
         .modifier(ToastHost())
         .environment(toasts)
+        .environment(people)
         // Whatever is not on a card or a sheet sits straight on the background.
         .environment(\.look, look)
         .onSurface(look.backdrop)

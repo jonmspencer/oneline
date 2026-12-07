@@ -23,8 +23,45 @@ struct MainView: View {
     /// The photo being shown in its sheet.
     @State private var viewing: PhotoRef?
     @State private var photoUp = false
-    /// All Entries, over Home's own background. `-openAll` is a screenshot hook.
-    @State private var allUp = ProcessInfo.processInfo.arguments.contains("-openAll")
+    /// The places the nav moves between. Each but Home sits straight on Home's background.
+    enum Place: String { case home, entries, gallery, search, stats }
+
+    /// `-openAll` and `-openPlace gallery` are screenshot hooks.
+    @State private var place: Place = ProcessInfo.processInfo.arguments.contains("-openAll")
+        ? .entries : (Preferences.launchValue(after: "-openPlace").flatMap(Place.init(rawValue:)) ?? .home)
+    /// The nav at the foot, open as a bar or closed to its circle. `-openNav` is a screenshot hook.
+    @State private var navOpen = ProcessInfo.processInfo.arguments.contains("-openNav")
+    /// The gallery has a photo or its own menu open, so the nav steps aside.
+    @State private var galleryBusy = false
+    /// The person or tag whose entries are listed, over whatever place is showing.
+    @State private var topic: Topic?
+    /// Something other than Home is showing on the background.
+    private var allUp: Bool { place != .home || topic != nil }
+
+    private static let places = [
+        FloatingItem(id: Place.home, title: "Home", icon: "icon-home"),
+        FloatingItem(id: Place.entries, title: "Entries", icon: "icon-list"),
+        FloatingItem(id: Place.gallery, title: "Gallery", icon: "icon-image"),
+        FloatingItem(id: Place.search, title: "Search", icon: "icon-search"),
+        FloatingItem(id: Place.stats, title: "Stats", icon: "icon-bars"),
+    ]
+    /// How far the foot of Home's card stays from the foot of the screen, clear of the nav.
+    private static let navClearance: CGFloat = navInset + navSize + 12
+    /// The nav's circle is larger than the app's other circles, and sits a little outside
+    /// the 24pt margins everything else keeps, in the corner, so it never lands on a control.
+    private static let navSize: CGFloat = 64
+    private static let navInset: CGFloat = 16
+    /// How tall the photos across the top of Home's card are: full, or less when the
+    /// screen is too short for everything on Home.
+    @State private var cardPhoto = FeaturedPhoto.height
+    private static let smallestCardPhoto: CGFloat = 88
+
+    private func go(_ next: Place) {
+        withAnimation(OL.Motion.ease(0.3)) {
+            topic = nil
+            place = next
+        }
+    }
     @AppStorage(Backgrounds.key) private var backgroundChoice = ""
     @AppStorage(Theme.key) private var themeName = ""
 
@@ -98,7 +135,7 @@ struct MainView: View {
                 ScrollView {
                     VStack(spacing: 24) {
                         HomeHeader(streak: streak, logged: days.filter { !$0.isEmpty }.count, words: days.reduce(0) { $0 + SavedDayCard.wordCount($1) }, name: displayName, wroteToday: wroteToday, photo: profiles.first?.photo, onProfile: showProfile)
-                        DatesRow(days: days, todayStart: todayStart, selected: $selectedDate, onAll: { withAnimation(OL.Motion.ease(0.3)) { allUp = true } })
+                        DatesRow(days: days, todayStart: todayStart, selected: $selectedDate, onAll: { go(.entries) })
                             // Keeps its own height; the spare height all goes to the card.
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.trailing, -bleed)
@@ -152,6 +189,7 @@ struct MainView: View {
                         }
                         .padding(.horizontal, OL.Metrics.homePadding)
                         .padding(.trailing, -bleed)
+                        .environment(\.cardPhotoHeight, cardPhoto)
                         .id(selectedDate)
                         .transition(.opacity)
 
@@ -164,7 +202,12 @@ struct MainView: View {
                     .padding(.top, 39)
                     // The card fills whatever height is left and stops as far from the bottom
                     // edge of the screen as it sits from the sides.
-                    .padding(.bottom, OL.Metrics.homePadding - geo.safeAreaInsets.bottom)
+                    .padding(.bottom, Self.navClearance - geo.safeAreaInsets.bottom)
+                    // When Home is taller than the screen, the card's photos give up the
+                    // difference, so the card's foot always stays clear of the nav.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        fitCard(height, into: geo.size.height)
+                    }
                     .frame(minHeight: geo.size.height)
                 }
                 .scrollIndicators(.hidden)
@@ -183,11 +226,45 @@ struct MainView: View {
                     .transition(.opacity)
             }
 
-            if allUp {
-                AllEntriesView(days: days, onBack: { withAnimation(OL.Motion.ease(0.3)) { allUp = false } }) { day in
-                    // The entry opens over the list, and closing it comes back here.
-                    openExisting(day)
+            if place != .home {
+                Group {
+                    switch place {
+                    case .entries:
+                        AllEntriesView(days: days, onBack: { go(.home) }) { day in
+                            // The entry opens over the list, and closing it comes back here.
+                            openExisting(day)
+                        }
+                    case .gallery:
+                        GalleryView(days: days, onBack: { go(.home) }, onOpenDay: show, busy: $galleryBusy)
+                    case .search:
+                        SearchView(days: days, onBack: { go(.home) }) { openExisting($0) }
+                    case .stats:
+                        StatsView(days: days, onBack: { go(.home) })
+                    case .home:
+                        EmptyView()
+                    }
                 }
+                .id(place)
+                // A person's or a tag's page covers the place it was opened from, which keeps its state.
+                .opacity(topic == nil ? 1 : 0)
+                .allowsHitTesting(topic == nil)
+                .transition(.opacity)
+            }
+
+            if let topic {
+                TopicView(topic: topic, days: days, onBack: { withAnimation(OL.Motion.ease(0.3)) { self.topic = nil } }) { openExisting($0) }
+                    .id(topic.id)
+                    .transition(.opacity)
+            }
+
+            // The nav floats at the foot of every place, and steps aside for an entry,
+            // the profile, or an open photo.
+            if !isEditing, openProfile == nil, viewing == nil, !galleryBusy {
+                FloatingMenu(
+                    items: Self.places,
+                    selection: Binding(get: { place }, set: { go($0) }),
+                    open: $navOpen, size: Self.navSize, label: "Menu", inset: Self.navInset, bottom: Self.navInset, bright: true
+                )
                 .transition(.opacity)
             }
 
@@ -266,14 +343,38 @@ struct MainView: View {
         .sensoryFeedback(OL.Motion.pageFeel, trigger: profileUp)
         .sensoryFeedback(OL.Motion.pageFeel, trigger: sheetUp)
         .sensoryFeedback(OL.Motion.pageFeel, trigger: photoUp)
-        .sensoryFeedback(OL.Motion.pageFeel, trigger: allUp)
+        .sensoryFeedback(OL.Motion.pageFeel, trigger: place)
+        .sensoryFeedback(OL.Motion.pageFeel, trigger: topic)
+        // A tap on an underlined tag or person opens the page of its entries.
+        .environment(\.openURL, OpenURLAction { url in
+            guard let target = Mentions.target(of: url) else { return .systemAction }
+            withAnimation(OL.Motion.ease(0.3)) { topic = Topic(kind: target.kind, name: target.name) }
+            return .handled
+        })
+        .animation(.easeOut(duration: 0.2), value: isEditing || openProfile != nil || viewing != nil || galleryBusy)
         .sensoryFeedback(OL.Haptics.level1, trigger: selectedDate)
+        // Another day's card is measured afresh, from full height.
+        .onChange(of: selectedDate) { cardPhoto = FeaturedPhoto.height }
+    }
+
+    /// Home's height with the card's photos at full height, against the room there is:
+    /// the photos shrink by what is over, down to a floor.
+    private func fitCard(_ measured: CGFloat, into room: CGFloat) {
+        let full = measured + (FeaturedPhoto.height - cardPhoto)
+        let next = min(max(FeaturedPhoto.height - max(full - room, 0), Self.smallestCardPhoto), FeaturedPhoto.height)
+        if abs(next - cardPhoto) > 0.5 { cardPhoto = next }
     }
 
     private func refreshToday() {
         let start = Calendar.current.startOfDay(for: .now)
         if selectedDate == todayStart { selectedDate = start }
         todayStart = start
+    }
+
+    /// Shows a day on Home: from the date under a photo in the gallery.
+    private func show(_ day: Day) {
+        selectedDate = day.date
+        go(.home)
     }
 
     // MARK: - Profile
@@ -458,6 +559,10 @@ struct MainView: View {
         }
         #if DEBUG
         if let folder = Preferences.launchValue(after: "-seedPhotosFrom") { QASeed.seedPhotos(from: folder, into: context) }
+        if args.contains("-seedMentions") {
+            QASeed.insertIfNeeded(into: context)
+            QASeed.seedMentions(into: context)
+        }
         if args.contains("-openPhoto") {
             // Screenshot hook: today's featured photo in its sheet, once the seeded day is in.
             Task { @MainActor in
@@ -466,6 +571,11 @@ struct MainView: View {
             }
         }
         #endif
+        if let value = Preferences.launchValue(after: "-openTopic") {
+            // Screenshot hook: `-openTopic tag:coffee` or `-openTopic person:Priya`.
+            let parts = value.split(separator: ":", maxSplits: 1).map(String.init)
+            if parts.count == 2, let kind = Mentions.Kind(rawValue: parts[0]) { topic = Topic(kind: kind, name: parts[1]) }
+        }
         if args.contains("-seedPastDays") { QASeed.insertIfNeeded(into: context) }
         if args.contains("-removeSeededDays") { QASeed.remove(from: context) }
         if let seconds = Preferences.launchValue(after: "-closeEditorAfter").flatMap(Double.init) {
@@ -475,7 +585,10 @@ struct MainView: View {
                 if let day = editing { close(day, addition: "") }
             }
         }
-        if args.contains("-openEditor") {
+        if args.contains("-typeAhead"), let first = pastDays.first(where: { !$0.isEmpty }) {
+            // Screenshot hook: a past entry, open to add to, with the keyboard up.
+            openExisting(first, adding: true)
+        } else if args.contains("-openEditor") {
             openToday(withPrompt: args.contains("-withPrompt"))
         } else if args.contains("-openFirstEntry"), let first = pastDays.first {
             openExisting(first)
@@ -496,4 +609,5 @@ struct MainView: View {
         .modelContainer(for: [Day.self, DayBlock.self, DayPhoto.self, Profile.self], inMemory: true)
         .environment(AppleAccount())
         .environment(ToastCenter())
+        .environment(People())
 }

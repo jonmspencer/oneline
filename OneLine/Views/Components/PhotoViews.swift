@@ -88,6 +88,19 @@ struct PhotoStrip: View {
     }
 }
 
+private struct CardPhotoHeightKey: EnvironmentKey {
+    static let defaultValue = FeaturedPhoto.height
+}
+
+extension EnvironmentValues {
+    /// How tall the photos across the top of a card are. Home lowers it when the card
+    /// would otherwise not fit above the nav.
+    var cardPhotoHeight: CGFloat {
+        get { self[CardPhotoHeightKey.self] }
+        set { self[CardPhotoHeightKey.self] = newValue }
+    }
+}
+
 /// The day's first photo across the top of its card, with how many photos the day has.
 struct FeaturedPhoto: View {
     let photo: DayPhoto
@@ -99,11 +112,13 @@ struct FeaturedPhoto: View {
     static let radius: CGFloat = OL.Metrics.surfaceRadius - inset
     static let inset: CGFloat = 8
 
+    @Environment(\.cardPhotoHeight) private var height
+
     var body: some View {
         Button(action: onOpen) {
             PhotoImage(photo: photo)
                 .frame(maxWidth: .infinity)
-                .frame(height: Self.height)
+                .frame(height: height)
                 .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {
                     PhotoCount(count: count)
@@ -177,7 +192,7 @@ struct CardGallery: View {
     let layout: GalleryLayout
     let onOpen: (DayPhoto) -> Void
 
-    private static let height = FeaturedPhoto.height
+    @Environment(\.cardPhotoHeight) private var height
     private static let outer = FeaturedPhoto.radius
     /// Corners that face another photo, and the gap between photos.
     private static let inner: CGFloat = 8
@@ -241,7 +256,7 @@ struct CardGallery: View {
             }
             .frame(width: 104)
         }
-        .frame(height: Self.height)
+        .frame(height: height)
     }
 
     /// Where each print sits: the first photo in front, the next two fanned behind it.
@@ -249,19 +264,21 @@ struct CardGallery: View {
 
     private var stack: some View {
         let shown = Array(photos.prefix(3).enumerated())
+        // The prints are drawn for the full height, and shrink with it.
+        let scale = height / FeaturedPhoto.height
         return ZStack {
             ForEach(shown.reversed(), id: \.element.id) { index, photo in
                 PhotoImage(photo: photo)
-                    .frame(width: 112, height: 148)
+                    .frame(width: 112 * scale, height: 148 * scale)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     // A white edge, as on a print, so each reads apart from the one under it.
                     .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white, lineWidth: 3) }
                     .rotationEffect(.degrees(Self.fan[index].turn))
-                    .offset(x: Self.fan[index].x, y: Self.fan[index].y)
+                    .offset(x: Self.fan[index].x * scale, y: Self.fan[index].y * scale)
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: Self.height)
+        .frame(height: height)
         .overlay(alignment: .bottomTrailing) {
             PhotoCount(count: photos.count)
                 .padding(8)
@@ -281,7 +298,7 @@ struct CardGallery: View {
                         onOpen(photo)
                     } label: {
                         PhotoImage(photo: photo)
-                            .frame(width: 126, height: Self.height)
+                            .frame(width: 126, height: height)
                             .clipShape(RoundedRectangle(cornerRadius: Self.inner, style: .continuous))
                     }
                     .buttonStyle(.plain)
@@ -290,7 +307,7 @@ struct CardGallery: View {
             }
         }
         .scrollIndicators(.hidden)
-        .frame(height: Self.height)
+        .frame(height: height)
         .clipShape(RoundedRectangle(cornerRadius: Self.outer, style: .continuous))
     }
 }

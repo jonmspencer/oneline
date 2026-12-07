@@ -35,11 +35,14 @@ struct EditorView: View {
     var onOpenPhoto: (DayPhoto) -> Void = { _ in }
 
     @State private var focus: Field?
-    @State private var addition = ""
+    /// `-typeAhead "#co"` is a screenshot hook: the addendum starts with those words in it.
+    @State private var addition = Preferences.launchValue(after: "-typeAhead") ?? ""
     @State private var dragOffset: CGFloat = 0
     @State private var greeting = ""
     /// Last moment of active editing, while a field is focused. Drives `journaledSeconds`.
     @State private var lastActivity: Date?
+    /// The tag or person being typed, wherever the caret is, for the suggestions.
+    @State private var mentions = MentionBridge()
 
     enum Field: Hashable { case line, block(UUID), addition }
 
@@ -79,6 +82,10 @@ struct EditorView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .defaultScrollAnchor(.top)
             }
+
+            // Tags and people to finish the word with, just above the keyboard.
+            MentionSuggestions(bridge: mentions)
+                .animation(.easeOut(duration: 0.15), value: mentions.typing)
         }
         // While the sheet grows out of the entry card, the contents travel with its
         // edges (see `CardMorph`). At rest both offsets are zero.
@@ -204,7 +211,7 @@ struct EditorView: View {
                     })
                     .padding(.bottom, 16)
                 }
-                BlockField(block: block, focus: $focus, placeholder: mode == .fresh ? "Write just one line..." : "", onEdit: noteActivity)
+                BlockField(block: block, focus: $focus, placeholder: mode == .fresh ? "Write just one line..." : "", mentions: mentions, onEdit: noteActivity)
                     .padding(.bottom, 23)
             }
 
@@ -220,7 +227,7 @@ struct EditorView: View {
                     DateTimeFooter(date: context.date, showsDate: !sameDay(context.date, latestBlockStart))
                 }
                 .padding(.bottom, 16)
-                LineEditor(text: $addition, tag: Field.addition, focus: $focus, placeholder: "Something more to add?", placeholderColor: OL.Colors.faint)
+                LineEditor(text: $addition, tag: Field.addition, focus: $focus, placeholder: "Something more to add?", placeholderColor: OL.Colors.faint, mentions: mentions)
                     .padding(.bottom, 24)
             }
         }
@@ -247,7 +254,7 @@ struct EditorView: View {
     }
 
     private var lineField: some View {
-        LineEditor(text: $day.text, tag: Field.line, focus: $focus, placeholder: mode == .fresh ? "Write just one line..." : "")
+        LineEditor(text: $day.text, tag: Field.line, focus: $focus, placeholder: mode == .fresh ? "Write just one line..." : "", mentions: mentions)
             .onChange(of: day.text) {
                 day.updatedAt = .now
                 day.writtenAt = .now
@@ -345,10 +352,11 @@ private struct BlockField: View {
     @Bindable var block: DayBlock
     @Binding var focus: EditorView.Field?
     var placeholder: String = ""
+    var mentions: MentionBridge?
     var onEdit: () -> Void = {}
 
     var body: some View {
-        LineEditor(text: $block.text, tag: EditorView.Field.block(block.id), focus: $focus, placeholder: placeholder)
+        LineEditor(text: $block.text, tag: EditorView.Field.block(block.id), focus: $focus, placeholder: placeholder, mentions: mentions)
             .onChange(of: block.text) {
                 block.writtenAt = .now
                 onEdit()

@@ -26,90 +26,36 @@ struct AllEntriesView: View {
         return f
     }()
 
+    private static let views = [
+        FloatingItem(id: false, title: "List", icon: "icon-list"),
+        FloatingItem(id: true, title: "Calendar", icon: "icon-calendar"),
+    ]
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                BackButton(action: onBack)
-                Spacer()
-                // List or calendar: the side in use takes the selected date's fill.
-                HStack(spacing: 0) {
-                    side("icon-list", "List", on: !calendar) { calendar = false }
-                    side("icon-calendar", "Calendar", on: calendar) { calendar = true }
-                }
-                .padding(4)
-                .background { Plated(plate: look.dateEntry, shape: Capsule()) }
-            }
-
-            Text("All Entries")
-                .font(OL.display(32))
-                .padding(.top, 20)
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(months, id: \.start) { month in
-                        Text(Self.monthName.string(from: month.start))
-                            .font(OL.text(14))
-                            .padding(.top, 24)
-                            .padding(.bottom, calendar ? 12 : 6)
-                        if calendar {
-                            grid(month.start, month.days)
-                        } else {
-                            ForEach(month.days) { day in row(day) }
+        // The page every place shares: the header stays, the days scroll up under it.
+        PlacePage {
+            BackButton(plate: look.dateEntry, action: onBack)
+            Spacer()
+            ViewSwitcher(items: Self.views, selection: $calendar)
+        } title: {
+            PlaceTitle("All Entries")
+        } content: { _ in
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(months, id: \.start) { month in
+                    Text(Self.monthName.string(from: month.start))
+                        .font(OL.text(14))
+                        .padding(.top, month.start == months.first?.start ? 12 : 24)
+                        .padding(.bottom, calendar ? 12 : 6)
+                    if calendar {
+                        grid(month.start, month.days)
+                    } else {
+                        ForEach(month.days) { day in
+                            EntryRow(day: day) { onOpen(day) }
                         }
                     }
                 }
-                .padding(.bottom, 40)
             }
-            .scrollIndicators(.hidden)
         }
-        .foregroundStyle(OL.Colors.ink)
-        .padding(.horizontal, OL.Metrics.homePadding)
-        .padding(.top, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .sensoryFeedback(OL.Haptics.level1, trigger: calendar)
-    }
-
-    private func side(_ icon: String, _ name: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(icon)
-                .resizable()
-                .frame(width: 20, height: 20)
-                .foregroundStyle(on ? look.onDateSelected : look.backdrop.ink)
-                .frame(width: 44, height: 40)
-                .background { if on { Plated(plate: look.dateSelected, shape: Capsule()) } }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    // MARK: - List
-
-    private func row(_ day: Day) -> some View {
-        Button {
-            onOpen(day)
-        } label: {
-            HStack(spacing: 16) {
-                DateCircle(date: day.date, isSelected: false, isToday: false, hasLine: true, photo: day.featuredPhoto)
-                VStack(alignment: .leading, spacing: 4) {
-                    let line = day.trimmedText.isEmpty ? (day.sortedBlocks.first?.trimmedText ?? "") : day.trimmedText
-                    if !line.isEmpty {
-                        Text(line)
-                            .font(OL.display(20))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    }
-                    Text(SavedDayCard.summary(day))
-                        .font(OL.text(14))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { Hairline() }
     }
 
     // MARK: - Calendar

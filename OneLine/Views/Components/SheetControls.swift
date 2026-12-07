@@ -78,6 +78,9 @@ extension SheetScaffold where Leading == EmptyView {
 /// surface's ink at 10% with a 20% ring (the look of a date with an entry), and the
 /// chevron in the ink. White on the dark backgrounds and on glass, black on a white sheet.
 struct BackButton: View {
+    /// Given, the circle is that fill in place of the ink at 10%: on a page that sits on the
+    /// background, the glass of a date with an entry, so nothing behind it shows through sharp.
+    var plate: Plate?
     let action: () -> Void
 
     @Environment(\.surface) private var surface
@@ -90,8 +93,12 @@ struct BackButton: View {
                 .foregroundStyle(surface.ink)
                 .frame(width: OL.Metrics.circleButton, height: OL.Metrics.circleButton)
                 .background {
-                    Circle().fill(surface.ink.opacity(0.10))
-                    Circle().strokeBorder(surface.ink.opacity(0.2), lineWidth: 1.4)
+                    if let plate {
+                        Plated(plate: plate, shape: Circle())
+                    } else {
+                        Circle().fill(surface.ink.opacity(0.10))
+                        Circle().strokeBorder(surface.ink.opacity(0.2), lineWidth: 1.4)
+                    }
                 }
                 .contentShape(Circle())
         }
